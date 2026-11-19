@@ -1,0 +1,6 @@
+{
+  "name": "Campus Meal Guide",
+  "description": "Mobile-friendly verified campus meal directory for Sorsogon State University Bulan Campus students to discover affordable meals suitable for their dietary restrictions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

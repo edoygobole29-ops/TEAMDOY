@@ -1,0 +1,57 @@
+import express from 'express';
+import { createServer as createViteServer } from 'vite';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import publicRoutes from './src/api/routes-public.js';
+import adminRoutes from './src/api/routes-admin.js';
+import { seedDatabase } from './src/db/seed.js';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+async function startServer() {
+  const app = express();
+  const PORT = process.env.PORT || 3000;
+
+  // Initialize DB & Seed Data
+  try {
+    seedDatabase(false);
+    console.log('Database initialized and seed data verified.');
+  } catch (err) {
+    console.error('Database startup error:', err);
+  }
+
+  app.use(express.json());
+
+  // Mount API Endpoints
+  app.use('/api', publicRoutes);
+  app.use('/api/admin', adminRoutes);
+
+  // Vite middleware in development
+  if (process.env.NODE_ENV !== 'production') {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    // Production static serving
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.resolve(distPath, 'index.html'));
+    });
+  }
+
+  // Safe global error handler (no stack trace leakage)
+  app.use((err, _req, res, _next) => {
+    console.error('Unhandled server error:', err);
+    res.status(500).json({ error: 'An unexpected internal error occurred. Please try again later.' });
+  });
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Campus Meal Guide server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer();
