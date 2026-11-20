@@ -3,8 +3,32 @@ import { db, initializeDatabase, logAdminAction } from './database.js';
 export function seedDatabase(force = false) {
   initializeDatabase();
 
+  const SEED_MEAL_PHOTOS = {
+    'meal-1': '/assets/aistudio/Ginisang_Monggo_with_Malunggay__Pork-Free__ad6fe8c0.jpg',
+    'meal-2': '/assets/aistudio/Crispy_Tokwa_Bites_with_Calamansi-Glaze_6a6dbc15.jpg',
+    'meal-3': '/assets/aistudio/Halal_Chicken_Inasal_Rice_Bowl_b641a195.jpg',
+    'meal-4': '/assets/aistudio/Laing_na_Dahon_ng_Gabi__Pure_Coconut_Milk__d687dea6.jpg',
+    'meal-5': '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
+    'meal-6': '/assets/aistudio/Vegetable_Bihon_Guisado_ccc7febd.jpg',
+    'meal-7': '/assets/aistudio/Halal_Beef_Kebab_Plate_aa4b1119.jpg',
+    'meal-flagged-1': '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
+  };
+
   const mealCount = db.prepare(`SELECT COUNT(*) as count FROM meals`).get().count;
   if (mealCount > 0 && !force) {
+    const updatePhoto = db.prepare(`
+      UPDATE meals
+      SET imageUrl = ?
+      WHERE id = ? AND (imageUrl IS NULL OR imageUrl = '' OR imageUrl LIKE '%unsplash.com%')
+    `);
+    for (const [mealId, photoPath] of Object.entries(SEED_MEAL_PHOTOS)) {
+      updatePhoto.run(photoPath, mealId);
+    }
+    db.prepare(`
+      UPDATE meals
+      SET imageUrl = ''
+      WHERE id = 'meal-draft-1' AND imageUrl LIKE '%unsplash.com%'
+    `).run();
     return;
   }
 
@@ -189,7 +213,7 @@ export function seedDatabase(force = false) {
       name: 'Ginisang Monggo with Malunggay (Pork-Free)',
       description: 'Mung bean stew simmered with fresh homegrown moringa leaves, ripe native tomatoes, garlic, and onions. Cooked in vegetable oil with no meat or fish broth.',
       price: 35.0,
-      imageUrl: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-1'],
       status: 'VERIFIED',
       verificationNotes: 'Vendor recipe reviewed in-person at Bulan Campus Canteen Stall 1. Confirmed zero pork or pork broth used. Prepared in separate vegetable pot.',
       verifiedByAdminId: admin1Id,
@@ -207,7 +231,7 @@ export function seedDatabase(force = false) {
       name: 'Crispy Tokwa Bites with Calamansi-Glaze',
       description: 'Golden fried local soybean bean curd tossed in fresh Bulan calamansi juice, mild native chili, and gluten-free tamari reduction.',
       price: 40.0,
-      imageUrl: 'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-2'],
       status: 'VERIFIED',
       verificationNotes: 'CICT Kiosk inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
       verifiedByAdminId: admin2Id,
@@ -225,7 +249,7 @@ export function seedDatabase(force = false) {
       name: 'Halal Chicken Inasal Rice Bowl',
       description: 'Marinated chicken breast skewers grilled over charcoal with lemongrass, ginger, annatto oil, and calamansi. Served with steaming garlic rice.',
       price: 65.0,
-      imageUrl: 'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-3'],
       status: 'VERIFIED',
       verificationNotes: 'Manong Jun presented certified Halal poultry delivery invoices. Separate halal charcoal grill and separate utensils verified.',
       verifiedByAdminId: admin1Id,
@@ -243,7 +267,7 @@ export function seedDatabase(force = false) {
       name: 'Laing na Dahon ng Gabi (Pure Coconut Milk & Chili)',
       description: 'Sun-dried taro leaves slowly simmered in thick coconut cream (kakang gata), ginger, garlic, and sili. Made strictly without pork or shrimp paste.',
       price: 45.0,
-      imageUrl: 'https://images.unsplash.com/photo-1546549032-9571cd6b27df?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-4'],
       status: 'VERIFIED',
       verificationNotes: 'Checked ingredients batch in Student Center South Wing. Vendor verified no bagoong (alamang) or dried fish used.',
       verifiedByAdminId: admin2Id,
@@ -261,7 +285,7 @@ export function seedDatabase(force = false) {
       name: 'Plain Steamed Lugaw with Toasted Garlic & Calamansi',
       description: 'Traditional comforting rice congee gently cooked with ginger and scallions. Served with fresh calamansi and golden toasted garlic.',
       price: 25.0,
-      imageUrl: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-5'],
       status: 'VERIFIED',
       verificationNotes: 'Nanay Elena verified base is pure water, ginger, and local Dinorado rice with no chicken bouillon cubes or MSG.',
       verifiedByAdminId: admin1Id,
@@ -279,7 +303,7 @@ export function seedDatabase(force = false) {
       name: 'Vegetable Bihon Guisado',
       description: 'Gluten-free rice vermicelli noodles wok-stirred with fresh cabbage, shredded carrots, chayote, and green beans in vegetable seasoning.',
       price: 35.0,
-      imageUrl: 'https://images.unsplash.com/photo-1559847844-5315695dadae?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-6'],
       status: 'VERIFIED',
       verificationNotes: 'Ingredients verified at Bulan Fresh Bites. Rice vermicelli noodles checked for 100% rice flour purity.',
       verifiedByAdminId: admin2Id,
@@ -297,7 +321,7 @@ export function seedDatabase(force = false) {
       name: 'Halal Spiced Beef Kebab with Turmeric Rice',
       description: 'Lean minced beef marinated in cumin, coriander, and native onions, char-grilled and served with golden turmeric jasmine rice.',
       price: 75.0,
-      imageUrl: 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-7'],
       status: 'VERIFIED',
       verificationNotes: 'Halal certificate checked for beef supplier. Turmeric rice prepared with real luyang dilaw (raw turmeric), not artificial dye.',
       verifiedByAdminId: admin1Id,
@@ -315,7 +339,7 @@ export function seedDatabase(force = false) {
       name: 'Tortang Talong with Tomato Salsa (Under Review)',
       description: 'Roasted eggplant coated with beaten eggs and pan-fried. Awaiting allergen inspection on seasoning oil.',
       price: 35.0,
-      imageUrl: 'https://images.unsplash.com/photo-1540189549336-e6e99c3679fe?auto=format&fit=crop&w=800&q=80',
+      imageUrl: '',
       status: 'DRAFT',
       verificationNotes: 'Pending vendor check on shared griddle cross-contact with shrimp paste.',
       verifiedByAdminId: null,
@@ -333,7 +357,7 @@ export function seedDatabase(force = false) {
       name: 'Arroz Caldo with Toasted Garlic (FLAGGED FOR REVIEW)',
       description: 'Warm chicken and ginger rice broth. Flagged after student report indicated presence of non-declared chicken liver garnish.',
       price: 30.0,
-      imageUrl: 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?auto=format&fit=crop&w=800&q=80',
+      imageUrl: SEED_MEAL_PHOTOS['meal-flagged-1'],
       status: 'FLAGGED',
       verificationNotes: 'Flagged on 2026-10-26 due to student report RPT-2026-0012 regarding unlisted organ meats.',
       verifiedByAdminId: admin1Id,

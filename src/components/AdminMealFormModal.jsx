@@ -1,12 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { X, Plus, Trash2, AlertCircle, Save } from 'lucide-react';
+import { X, AlertCircle } from 'lucide-react';
 
 const AVAILABLE_DIETARY = [
+  'Halal',
   'Vegan',
   'Vegetarian',
   'Gluten-Free',
   'Lactose-Free',
-  'Halal',
   'Nut-Free',
 ];
 
@@ -27,22 +27,24 @@ export const AdminMealFormModal = ({
   adminToken,
   onClose,
   onSuccess,
+  onArchive,
 }) => {
   const isEdit = !!meal;
 
   const [name, setName] = useState(meal?.name || '');
   const [description, setDescription] = useState(meal?.description || '');
-  const [price, setPrice] = useState(meal ? String(meal.price) : '35.00');
+  const [price, setPrice] = useState(meal ? String(meal.price) : '');
   const [vendorId, setVendorId] = useState(meal?.vendorId || (vendors[0]?.id || ''));
   const [imageUrl, setImageUrl] = useState(meal?.imageUrl || '');
-  const [safetyNotes, setSafetyNotes] = useState(meal?.safetyNotes || '');
-  const [verificationNotes, setVerificationNotes] = useState(meal?.verificationNotes || '');
+  const [safetyNotes] = useState(meal?.safetyNotes || '');
+  const [verificationNotes, setVerificationNotes] = useState(
+    meal?.verificationNotes || ''
+  );
+  const [showOptionalMedia, setShowOptionalMedia] = useState(false);
 
   // Ingredients tagger
   const [ingredients, setIngredients] = useState(
-    meal?.ingredients && meal.ingredients.length > 0
-      ? meal.ingredients
-      : ['Dinorado rice', 'Ginger']
+    meal?.ingredients && meal.ingredients.length > 0 ? meal.ingredients : []
   );
   const [newIngredient, setNewIngredient] = useState('');
 
@@ -65,10 +67,11 @@ export const AdminMealFormModal = ({
     }
   }, [vendors, vendorId]);
 
-  const handleAddIngredient = () => {
-    if (!newIngredient.trim()) return;
-    if (!ingredients.includes(newIngredient.trim())) {
-      setIngredients([...ingredients, newIngredient.trim()]);
+  const handleAddIngredient = (rawValue = newIngredient) => {
+    const trimmed = rawValue.trim();
+    if (!trimmed) return;
+    if (!ingredients.includes(trimmed)) {
+      setIngredients([...ingredients, trimmed]);
     }
     setNewIngredient('');
   };
@@ -113,8 +116,14 @@ export const AdminMealFormModal = ({
       return;
     }
 
-    if (ingredients.length === 0) {
-      setError('At least one ingredient is required.');
+    // Include unsubmitted text typed into ingredient field if non-empty
+    let finalIngredients = [...ingredients];
+    if (newIngredient.trim() && !finalIngredients.includes(newIngredient.trim())) {
+      finalIngredients.push(newIngredient.trim());
+    }
+
+    if (finalIngredients.length === 0) {
+      setError('At least one verified ingredient is required.');
       return;
     }
 
@@ -132,7 +141,7 @@ export const AdminMealFormModal = ({
         imageUrl: imageUrl.trim() || undefined,
         safetyNotes: safetyNotes.trim() || undefined,
         verificationNotes: verificationNotes.trim() || undefined,
-        ingredients,
+        ingredients: finalIngredients,
         allergens: selectedAllergens,
         dietary: selectedDietary,
       };
@@ -169,22 +178,17 @@ export const AdminMealFormModal = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="p-5 border-b border-stone-200 bg-stone-50 flex items-center justify-between shrink-0">
-          <div>
-            <h3 className="font-bold text-base text-stone-900">
-              {isEdit ? 'Edit Meal Listing' : 'Create New Meal Listing (DRAFT)'}
-            </h3>
-            <p className="text-xs text-stone-500">
-              {isEdit
-                ? 'Update ingredients, allergens, or verification notes'
-                : 'New listings are created in DRAFT state and require explicit review to be VERIFIED.'}
-            </p>
-          </div>
+        <div className="px-6 py-4 border-b border-stone-100 bg-white flex items-center justify-between shrink-0">
+          <h3 className="font-bold text-base sm:text-lg text-stone-900">
+            {isEdit ? 'Edit Campus Meal Listing' : 'Add New Campus Meal Listing'}
+          </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full text-stone-400 hover:text-stone-700 hover:bg-stone-200 transition"
+            className="w-8 h-8 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 hover:bg-stone-50 flex items-center justify-center transition"
+            aria-label="Close modal"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
@@ -197,170 +201,127 @@ export const AdminMealFormModal = ({
             </div>
           )}
 
-          {/* Meal Name & Price */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* Meal Name */}
+          <div>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+              Meal Name <span className="text-rose-500">*</span>
+            </label>
+            <input
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Ginisang Monggo with Malunggay"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              required
+            />
+          </div>
+
+          {/* Campus Stall / Vendor & Price */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-                Meal Name <span className="text-rose-500">*</span>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+                Campus Stall / Vendor <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={vendorId}
+                onChange={(e) => setVendorId(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                required
+              >
+                {vendors.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+                Price (PHP) <span className="text-rose-500">*</span>
               </label>
               <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Ginisang Monggo with Malunggay"
-                className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                type="number"
+                step="0.5"
+                min="0"
+                value={price}
+                onChange={(e) => setPrice(e.target.value)}
+                placeholder="35"
+                className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 required
               />
             </div>
-            <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-                Price in PHP (₱) <span className="text-rose-500">*</span>
-              </label>
-              <div className="relative">
-                <span className="absolute left-3 top-2 text-xs font-bold text-stone-500">
-                  ₱
-                </span>
-                <input
-                  type="number"
-                  step="0.5"
-                  min="0"
-                  value={price}
-                  onChange={(e) => setPrice(e.target.value)}
-                  className="w-full pl-7 pr-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-bold"
-                  required
-                />
-              </div>
-            </div>
           </div>
 
-          {/* Vendor Selection */}
+          {/* Verified Ingredients */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Food Stall / Vendor <span className="text-rose-500">*</span>
-            </label>
-            <select
-              value={vendorId}
-              onChange={(e) => setVendorId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              required
-            >
-              {vendors.map((v) => (
-                <option key={v.id} value={v.id}>
-                  {v.name} ({v.location})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Description */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Description
-            </label>
-            <textarea
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-              rows={2}
-              placeholder="Describe preparation, main flavors, and serving size..."
-              className="w-full p-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
-          </div>
-
-          {/* Image URL */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Photo URL (Optional)
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+              Verified Ingredients <span className="text-rose-500">*</span>
             </label>
             <input
-              type="url"
-              value={imageUrl}
-              onChange={(e) => setImageUrl(e.target.value)}
-              placeholder="https://images.unsplash.com/photo-..."
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              type="text"
+              value={newIngredient}
+              onChange={(e) => setNewIngredient(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleAddIngredient();
+                }
+              }}
+              placeholder="Add ingredient, press Enter"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
-          </div>
-
-          {/* Ingredients Breakdown */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Ingredients List ({ingredients.length} declared) <span className="text-rose-500">*</span>
-            </label>
-            <div className="flex gap-2 mb-2">
-              <input
-                type="text"
-                value={newIngredient}
-                onChange={(e) => setNewIngredient(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault();
-                    handleAddIngredient();
-                  }
-                }}
-                placeholder="Add ingredient (e.g. malunggay, coconut milk, garlic)"
-                className="flex-1 px-3 py-1.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-              />
-              <button
-                type="button"
-                onClick={handleAddIngredient}
-                className="px-3 py-1.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 text-xs font-semibold flex items-center gap-1 transition"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Add</span>
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto p-1.5 border border-stone-200 rounded-xl bg-stone-50">
-              {ingredients.map((ing, idx) => (
-                <span
-                  key={idx}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-stone-300 text-xs text-stone-800 shadow-2xs"
-                >
-                  <span>{ing}</span>
-                  <button
-                    type="button"
-                    onClick={() => handleRemoveIngredient(idx)}
-                    className="text-stone-400 hover:text-rose-600 transition"
+            {ingredients.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mt-2.5">
+                {ingredients.map((ing, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-stone-100 border border-stone-200 text-xs font-medium text-stone-800"
                   >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </span>
-              ))}
-            </div>
+                    <span>{ing}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveIngredient(idx)}
+                      className="text-stone-400 hover:text-rose-600 transition leading-none"
+                      aria-label={`Remove ${ing}`}
+                    >
+                      ×
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
 
-          {/* Dietary Restrictions checkboxes */}
+          {/* Dietary Classifications (Pill Toggles) */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-              Verified Dietary Classifications
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-2">
+              Dietary Classifications
             </label>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <div className="flex flex-wrap gap-2">
               {AVAILABLE_DIETARY.map((diet) => {
-                const checked = selectedDietary.includes(diet);
+                const selected = selectedDietary.includes(diet);
                 return (
-                  <label
+                  <button
                     key={diet}
-                    className={`flex items-center gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
-                      checked
-                        ? 'bg-emerald-50 border-emerald-300 text-emerald-900 font-medium'
-                        : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+                    type="button"
+                    onClick={() => toggleDietary(diet)}
+                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                      selected
+                        ? 'bg-[#059669] border-[#059669] text-white'
+                        : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleDietary(diet)}
-                      className="rounded text-emerald-600 focus:ring-emerald-500"
-                    />
-                    <span>{diet}</span>
-                  </label>
+                    {diet}
+                  </button>
                 );
               })}
             </div>
           </div>
 
-          {/* Declared Allergens */}
+          {/* Declared Allergens (8 Checkboxes) */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-              Declared Allergens Present
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-2">
+              Declared Allergens (8 Checkboxes)
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {AVAILABLE_ALLERGENS.map((alg) => {
@@ -368,10 +329,10 @@ export const AdminMealFormModal = ({
                 return (
                   <label
                     key={alg}
-                    className={`flex items-center gap-2 p-2 rounded-xl border text-xs cursor-pointer transition ${
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition ${
                       checked
-                        ? 'bg-amber-50 border-amber-300 text-amber-900 font-medium'
-                        : 'bg-white border-stone-200 text-stone-600 hover:bg-stone-50'
+                        ? 'bg-amber-100/80 border-amber-400 text-amber-950 font-semibold'
+                        : 'bg-amber-50/40 border-amber-300/80 text-amber-900 hover:bg-amber-50'
                     }`}
                   >
                     <input
@@ -380,58 +341,96 @@ export const AdminMealFormModal = ({
                       onChange={() => toggleAllergen(alg)}
                       className="rounded text-amber-600 focus:ring-amber-500"
                     />
-                    <span>{alg}</span>
+                    <span className="truncate">{alg}</span>
                   </label>
                 );
               })}
             </div>
           </div>
 
-          {/* Verification Notes */}
+          {/* Verification & Safety Notes */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Verification Notes (Vendor Audit Record)
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+              Verification &amp; Safety Notes
             </label>
-            <input
-              type="text"
+            <textarea
               value={verificationNotes}
               onChange={(e) => setVerificationNotes(e.target.value)}
-              placeholder="e.g. In-person recipe checked with Aling Nena; vegetable pot isolated"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              rows={3}
+              placeholder="e.g., Vendor recipe reviewed in-person at Bulan Campus Canteen Stall 1. Prepared in separate vegetable pot."
+              className="w-full p-3.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
 
-          {/* Safety Notes */}
+          {/* Optional Description & Photo URL disclosure */}
           <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-1">
-              Safety / Cross-Contact Guidance
-            </label>
-            <input
-              type="text"
-              value={safetyNotes}
-              onChange={(e) => setSafetyNotes(e.target.value)}
-              placeholder="e.g. Cooked on shared griddle; strictly allergen-free oil used"
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-            />
+            <button
+              type="button"
+              onClick={() => setShowOptionalMedia((v) => !v)}
+              className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline"
+            >
+              {showOptionalMedia ? 'Hide meal description & photo path' : 'Edit meal description & photo path (optional)'}
+            </button>
+            {showOptionalMedia && (
+              <div className="mt-2.5 space-y-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
+                    Description
+                  </label>
+                  <textarea
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    rows={2}
+                    placeholder="Describe preparation, main flavors, and serving size..."
+                    className="w-full p-2.5 rounded-xl border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
+                    Photo Path / URL
+                  </label>
+                  <input
+                    type="text"
+                    value={imageUrl}
+                    onChange={(e) => setImageUrl(e.target.value)}
+                    placeholder="/assets/aistudio/... or https://..."
+                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              </div>
+            )}
           </div>
+
+          <p className="text-xs text-stone-500">
+            Note: New listings start strictly in DRAFT state until verified.
+          </p>
 
           {/* Footer Actions */}
-          <div className="pt-3 border-t border-stone-200 flex items-center justify-end gap-2 shrink-0">
+          <div className="pt-2 flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+              className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading}
-              className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+              className="px-5 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
             >
-              <Save className="w-3.5 h-3.5" />
-              <span>{loading ? 'Saving...' : isEdit ? 'Save Changes' : 'Create Listing (DRAFT)'}</span>
+              {loading ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Draft Meal'}
             </button>
+
+            {isEdit && onArchive && meal.status !== 'ARCHIVED' && (
+              <button
+                type="button"
+                onClick={() => onArchive(meal)}
+                className="ml-auto px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition"
+              >
+                Archive Listing
+              </button>
+            )}
           </div>
         </form>
       </div>

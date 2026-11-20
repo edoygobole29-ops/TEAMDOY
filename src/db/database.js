@@ -8,11 +8,32 @@ if (!fs.existsSync(DB_DIR)) {
 }
 const DB_PATH = path.join(DB_DIR, 'campus_meal_guide.db');
 
-export const db = new Database(DB_PATH);
+function openDatabase() {
+  const instance = new Database(DB_PATH);
+  instance.pragma('journal_mode = WAL');
+  instance.pragma('foreign_keys = ON');
+  return instance;
+}
 
-// Enable foreign keys and WAL mode for optimal performance
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+let dbInstance;
+try {
+  dbInstance = openDatabase();
+} catch (err) {
+  if (err?.code === 'SQLITE_CORRUPT' || err?.message?.includes('malformed')) {
+    console.warn('Detected malformed SQLite database, recreating clean database...');
+    for (const suffix of ['', '-wal', '-shm']) {
+      const target = DB_PATH + suffix;
+      if (fs.existsSync(target)) {
+        fs.unlinkSync(target);
+      }
+    }
+    dbInstance = openDatabase();
+  } else {
+    throw err;
+  }
+}
+
+export const db = dbInstance;
 
 export function initializeDatabase() {
   db.exec(`
@@ -26,12 +47,6 @@ export function initializeDatabase() {
       createdAt TEXT NOT NULL,
       updatedAt TEXT NOT NULL
     );
-
-    try {
-      db.exec("ALTER TABLE admins ADD COLUMN passwordHash TEXT;");
-    } catch (e) {
-      // Column already exists
-    }
 
     CREATE TABLE IF NOT EXISTS vendors (
       id TEXT PRIMARY KEY,
@@ -143,6 +158,12 @@ export function initializeDatabase() {
 
     CREATE INDEX IF NOT EXISTS idx_audit_createdAt ON admin_audit_logs(createdAt DESC);
   `);
+
+  try {
+    db.exec('ALTER TABLE admins ADD COLUMN passwordHash TEXT;');
+  } catch (_e) {
+    // Column already exists
+  }
 }
 
 // Helper functions for API controllers
@@ -230,6 +251,7 @@ export function logAdminAction(
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `
   ).run(
+    id,
     adminId,
     adminEmail,
     action,

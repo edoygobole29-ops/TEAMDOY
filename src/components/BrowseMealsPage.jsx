@@ -1,21 +1,13 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { MealCard } from './MealCard.jsx';
-import {
-  Search,
-  Filter,
-  X,
-  SlidersHorizontal,
-  RotateCcw,
-  AlertCircle,
-  Sparkles,
-} from 'lucide-react';
+import { X, SlidersHorizontal, AlertCircle } from 'lucide-react';
 
 const DIETARY_OPTIONS = [
+  'Halal',
   'Vegan',
   'Vegetarian',
   'Gluten-Free',
   'Lactose-Free',
-  'Halal',
   'Nut-Free',
 ];
 
@@ -90,18 +82,12 @@ export const BrowseMealsPage = ({
     setPage(1);
   };
 
-  const hasActiveFilters =
-    search.trim() !== '' ||
-    selectedDietary.length > 0 ||
-    maxPrice !== '' ||
-    sort !== 'newest';
-
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-stone-200 pb-6">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
             SSU Bulan Meal Directory
           </h1>
           <p className="text-xs sm:text-sm text-stone-500 mt-1">
@@ -109,24 +95,20 @@ export const BrowseMealsPage = ({
           </p>
         </div>
 
-        {/* Clear Filters Action */}
-        {hasActiveFilters && (
-          <button
-            onClick={clearAllFilters}
-            className="self-start md:self-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-100 transition"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset All Filters</span>
-          </button>
-        )}
+        <button
+          type="button"
+          onClick={clearAllFilters}
+          className="self-start sm:self-auto px-3.5 py-2 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-800 hover:bg-stone-50 shadow-2xs transition whitespace-nowrap"
+        >
+          Reset All Filters
+        </button>
       </div>
 
       {/* Filter and Search Bar Controls */}
-      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/90 shadow-2xs space-y-4">
+      <div className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200 shadow-2xs space-y-4">
         {/* Search input and Sort */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          <div className="md:col-span-2 relative">
-            <Search className="w-4 h-4 text-stone-400 absolute left-3.5 top-3" />
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="md:col-span-3 relative">
             <input
               type="text"
               value={search}
@@ -135,10 +117,11 @@ export const BrowseMealsPage = ({
                 setPage(1);
               }}
               placeholder="Search by meal name, canteen stall, or ingredients..."
-              className="w-full pl-10 pr-4 py-2 rounded-xl border border-stone-300 text-xs sm:text-sm text-stone-900 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+              className="w-full px-4 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm text-stone-900 placeholder-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
             {search && (
               <button
+                type="button"
                 onClick={() => setSearch('')}
                 className="absolute right-3 top-2.5 text-stone-400 hover:text-stone-600"
               >
@@ -147,31 +130,28 @@ export const BrowseMealsPage = ({
             )}
           </div>
 
-          {/* Sort Dropdown */}
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-medium text-stone-500 shrink-0">Sort:</span>
+          <div>
             <select
               value={sort}
               onChange={(e) => {
                 setSort(e.target.value);
                 setPage(1);
               }}
-              className="w-full px-3 py-2 rounded-xl border border-stone-300 text-xs text-stone-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 text-xs sm:text-sm text-stone-800 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
             >
-              <option value="newest">Recently Verified</option>
-              <option value="price_asc">Price: Low to High (₱)</option>
-              <option value="price_desc">Price: High to Low (₱)</option>
-              <option value="most_chosen">Most Chosen by Students</option>
-              <option value="name_asc">Name (A-Z)</option>
+              <option value="newest">Sort: Recently Verified</option>
+              <option value="price_asc">Sort: Price (Low to High)</option>
+              <option value="price_desc">Sort: Price (High to Low)</option>
+              <option value="most_chosen">Sort: Most Chosen</option>
+              <option value="name_asc">Sort: Name (A-Z)</option>
             </select>
           </div>
         </div>
 
         {/* Dietary Filters */}
         <div>
-          <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-stone-500 mb-2">
-            <Filter className="w-3.5 h-3.5" />
-            <span>Dietary Restrictions (Multi-Select)</span>
+          <div className="text-[11px] font-bold uppercase tracking-wider text-stone-500 mb-2">
+            Dietary Restrictions (Multi-Select)
           </div>
           <div className="flex flex-wrap gap-2">
             {DIETARY_OPTIONS.map((diet) => {
@@ -179,63 +159,62 @@ export const BrowseMealsPage = ({
               return (
                 <button
                   key={diet}
+                  type="button"
                   onClick={() => toggleDietary(diet)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition border flex items-center gap-1.5 ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition border whitespace-nowrap ${
                     active
-                      ? 'bg-emerald-600 text-white border-emerald-600 shadow-2xs'
-                      : 'bg-stone-50 text-stone-700 border-stone-200 hover:bg-stone-100 hover:border-stone-300'
+                      ? 'bg-[#059669] text-white border-[#059669] shadow-2xs'
+                      : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50 hover:border-stone-300'
                   }`}
                 >
-                  <Sparkles className={`w-3 h-3 ${active ? 'text-emerald-200' : 'text-stone-400'}`} />
-                  <span>{diet}</span>
+                  {diet}
                 </button>
               );
             })}
           </div>
         </div>
 
-        {/* Price Filter */}
-        <div className="pt-2 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
+        {/* Price Filter & Results Counter */}
+        <div className="pt-3 border-t border-stone-100 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500 mr-1">
               Max Price:
             </span>
-            <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMaxPrice('');
+                setPage(1);
+              }}
+              className={`px-3 py-1 rounded-lg text-xs font-semibold border transition ${
+                maxPrice === ''
+                  ? 'bg-[#059669] text-white border-[#059669]'
+                  : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+              }`}
+            >
+              Any
+            </button>
+            {PRICE_PRESETS.map((p) => (
               <button
+                key={p}
+                type="button"
                 onClick={() => {
-                  setMaxPrice('');
+                  setMaxPrice(p);
                   setPage(1);
                 }}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                  maxPrice === ''
-                    ? 'bg-stone-900 text-white border-stone-900'
-                    : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
+                className={`px-3 py-1 rounded-lg text-xs font-semibold border transition tabular-nums ${
+                  maxPrice === p
+                    ? 'bg-[#059669] text-white border-[#059669]'
+                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
                 }`}
               >
-                Any
+                &lt;= ₱{p}
               </button>
-              {PRICE_PRESETS.map((p) => (
-                <button
-                  key={p}
-                  onClick={() => {
-                    setMaxPrice(p);
-                    setPage(1);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition ${
-                    maxPrice === p
-                      ? 'bg-emerald-600 text-white border-emerald-600'
-                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  ≤ ₱{p}
-                </button>
-              ))}
-            </div>
+            ))}
           </div>
 
-          <div className="text-xs text-stone-500">
-            Showing <strong className="text-stone-900">{meals.length}</strong> of{' '}
-            <strong className="text-stone-900">{total}</strong> verified dishes
+          <div className="text-xs text-stone-500 tabular-nums">
+            Showing {meals.length} of {total} verified dishes
           </div>
         </div>
       </div>
@@ -248,6 +227,7 @@ export const BrowseMealsPage = ({
             <span>{error}</span>
           </div>
           <button
+            type="button"
             onClick={fetchMeals}
             className="px-3 py-1 rounded-lg bg-rose-600 text-white font-semibold hover:bg-rose-700 transition"
           >
@@ -264,7 +244,7 @@ export const BrowseMealsPage = ({
               key={i}
               className="bg-white rounded-2xl border border-stone-200 p-4 space-y-3 animate-pulse"
             >
-              <div className="aspect-4/3 bg-stone-200 rounded-xl" />
+              <div className="aspect-[4/3] bg-stone-200 rounded-xl" />
               <div className="h-4 bg-stone-200 rounded w-2/3" />
               <div className="h-3 bg-stone-100 rounded w-full" />
               <div className="h-3 bg-stone-100 rounded w-4/5" />
@@ -286,27 +266,27 @@ export const BrowseMealsPage = ({
           </div>
 
           {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="flex items-center justify-center gap-2 pt-6 border-t border-stone-200">
-              <button
-                disabled={page <= 1}
-                onClick={() => setPage(page - 1)}
-                className="px-4 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40 transition"
-              >
-                Previous
-              </button>
-              <span className="text-xs text-stone-600 px-3">
-                Page {page} of {totalPages}
-              </span>
-              <button
-                disabled={page >= totalPages}
-                onClick={() => setPage(page + 1)}
-                className="px-4 py-2 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-40 transition"
-              >
-                Next
-              </button>
-            </div>
-          )}
+          <div className="flex items-center justify-center gap-3 pt-4">
+            <button
+              type="button"
+              disabled={page <= 1}
+              onClick={() => setPage(page - 1)}
+              className="px-4 py-2 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-45 transition"
+            >
+              Previous
+            </button>
+            <span className="text-xs text-stone-600 px-2 tabular-nums">
+              Page {page} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={page >= totalPages}
+              onClick={() => setPage(page + 1)}
+              className="px-4 py-2 rounded-xl bg-white border border-stone-200 text-xs font-semibold text-stone-700 hover:bg-stone-50 disabled:opacity-45 transition"
+            >
+              Next
+            </button>
+          </div>
         </div>
       ) : (
         /* Empty Results State */
@@ -318,12 +298,13 @@ export const BrowseMealsPage = ({
             No Verified Meals Match Your Filters
           </h3>
           <p className="text-xs text-stone-500 max-w-md mx-auto leading-relaxed">
-            Try broadening your search term, clearing specific dietary restriction checkboxes, or raising your maximum price limit.
+            Try broadening your search term, clearing specific dietary restriction filters, or raising your maximum price limit.
           </p>
           <div className="pt-2">
             <button
+              type="button"
               onClick={clearAllFilters}
-              className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs"
+              className="px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs transition shadow-2xs"
             >
               Reset Filters
             </button>

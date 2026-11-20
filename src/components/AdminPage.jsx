@@ -1,24 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AdminMealFormModal } from './AdminMealFormModal.jsx';
 import { AdminReportModal } from './AdminReportModal.jsx';
-import {
-  ShieldCheck,
-  Plus,
-  RefreshCw,
-  Search,
-  CheckCircle2,
-  AlertTriangle,
-  Archive,
-  RotateCcw,
-  Flag,
-  FileText,
-  Activity,
-  History,
-  Lock,
-  LogOut,
-  SlidersHorizontal,
-  ExternalLink,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import {
   BarChart,
   Bar,
@@ -27,19 +10,26 @@ import {
   Tooltip,
   ResponsiveContainer,
   Cell,
+  LabelList,
 } from 'recharts';
+
+const DIETARY_CHART_COLORS = [
+  '#059669',
+  '#0f766e',
+  '#0284c7',
+  '#6366f1',
+  '#d97706',
+  '#10b981',
+];
 
 export const AdminPage = ({
   adminEmail,
   setAdminEmail,
+  onLogout,
   onOpenMealDetail,
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
 
-  // Login state
-  const [inputEmail, setInputEmail] = useState(adminEmail || 'edoygobole29@gmail.com');
-  const [authError, setAuthError] = useState(null);
-  const [allowlist, setAllowlist] = useState([]);
 
   // Dashboard metrics & chart data
   const [metrics, setMetrics] = useState(null);
@@ -67,7 +57,10 @@ export const AdminPage = ({
   const [editingMeal, setEditingMeal] = useState(null);
   const [inspectingReport, setInspectingReport] = useState(null);
 
-  // Check auth and allowlist on mount
+  // In-app action prompt/confirm modal (replaces window.prompt / window.confirm)
+  const [actionDialog, setActionDialog] = useState(null);
+  const [actionInput, setActionInput] = useState('');
+
   useEffect(() => {
     async function checkAuth() {
       try {
@@ -75,7 +68,6 @@ export const AdminPage = ({
           headers: adminEmail ? { Authorization: `Bearer ${adminEmail}` } : {},
         });
         const data = await res.json();
-        if (data.allowlist) setAllowlist(data.allowlist);
         if (data.authenticated && data.user) {
           setAdminEmail(data.user.email);
         }
@@ -86,7 +78,6 @@ export const AdminPage = ({
     checkAuth();
   }, [adminEmail, setAdminEmail]);
 
-  // Load vendors
   useEffect(() => {
     async function loadVendors() {
       try {
@@ -102,7 +93,6 @@ export const AdminPage = ({
     loadVendors();
   }, []);
 
-  // Fetch Dashboard Overview
   const fetchDashboard = useCallback(async () => {
     if (!adminEmail) return;
     try {
@@ -119,7 +109,6 @@ export const AdminPage = ({
     }
   }, [adminEmail]);
 
-  // Fetch Meals
   const fetchMeals = useCallback(async () => {
     if (!adminEmail) return;
     try {
@@ -139,7 +128,6 @@ export const AdminPage = ({
     }
   }, [adminEmail, mealStatusFilter, mealSearch]);
 
-  // Fetch Reports
   const fetchReports = useCallback(async () => {
     if (!adminEmail) return;
     try {
@@ -158,7 +146,6 @@ export const AdminPage = ({
     }
   }, [adminEmail, reportStatusFilter]);
 
-  // Fetch Audit Logs
   const fetchAuditLogs = useCallback(async () => {
     if (!adminEmail) return;
     try {
@@ -174,7 +161,14 @@ export const AdminPage = ({
     }
   }, [adminEmail]);
 
-  // Load active tab data
+  // Initial load so tab counts and overview are ready immediately
+  useEffect(() => {
+    if (!adminEmail) return;
+    fetchDashboard();
+    fetchMeals();
+    fetchReports();
+  }, [adminEmail, fetchDashboard, fetchMeals, fetchReports]);
+
   useEffect(() => {
     if (!adminEmail) return;
     if (activeTab === 'overview') fetchDashboard();
@@ -188,77 +182,154 @@ export const AdminPage = ({
     setTimeout(() => setBannerMessage(null), 5000);
   };
 
-  const handleLogin = (emailToUse) => {
-    const clean = emailToUse.trim().toLowerCase();
-    if (!clean) {
-      setAuthError('Please enter an authorized email.');
-      return;
-    }
-    setAdminEmail(clean);
-    setAuthError(null);
-    showBanner(`Signed in as verifier: ${clean}`);
-  };
-
   const handleLogout = () => {
-    setAdminEmail(null);
-    showBanner('Logged out of admin portal.');
-  };
-
-  // State Transition Actions: Verify
-  const handleVerifyMeal = async (meal) => {
-    const notes = window.prompt(
-      `Enter verification audit notes for "${meal.name}" (confirming stall visit & ingredients):`,
-      meal.verificationNotes || 'On-site audit completed with stall manager; verified recipe and ingredients.'
-    );
-    if (notes === null) return; // User cancelled
-
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/meals/${meal.id}/verify`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminEmail}`,
-        },
-        body: JSON.stringify({ notes }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
-      showBanner(`Successfully verified "${meal.name}". Published to public directory!`);
-      fetchMeals();
-      fetchDashboard();
-    } catch (err) {
-      showBanner(err.message, 'error');
-    } finally {
-      setLoading(false);
+    if (onLogout) {
+      onLogout();
+    } else {
+      setAdminEmail(null);
     }
   };
 
-  // State Transition Actions: Flag
-  const handleFlagMeal = async (meal) => {
-    const reason = window.prompt(
-      `Enter reason for flagging "${meal.name}" (it will immediately disappear from the public directory):`,
+  // Open Verify Dialog
+  const openVerifyDialog = (meal) => {
+    setActionInput(
+      meal.verificationNotes ||
+        'On-site audit completed with stall manager; verified recipe and ingredients.'
+    );
+    setActionDialog({
+      type: 'verify',
+      meal,
+      title: 'Verify Meal Listing',
+      description: `Confirm on-site stall visit & ingredient verification for "${meal.name}".`,
+      inputLabel: 'Verification Audit Notes',
+      confirmLabel: 'Confirm & Publish',
+      confirmStyle: 'emerald',
+    });
+  };
+
+  // Open Flag Dialog
+  const openFlagDialog = (meal) => {
+    setActionInput(
       'Potential allergen cross-contact reported by students. Temporarily suspended for audit.'
     );
-    if (!reason) return;
+    setActionDialog({
+      type: 'flag',
+      meal,
+      title: 'Flag Meal Listing',
+      description: `Flagging "${meal.name}" immediately removes it from the public student directory until re-verified.`,
+      inputLabel: 'Flagging Reason *',
+      confirmLabel: 'Flag Meal',
+      confirmStyle: 'rose',
+    });
+  };
 
+  // Open Archive Dialog
+  const openArchiveDialog = (meal) => {
+    setActionInput('');
+    setActionDialog({
+      type: 'archive',
+      meal,
+      title: 'Archive Meal Listing',
+      description: `Archive "${meal.name}"? It will be removed from active public listings.`,
+      confirmLabel: 'Archive Listing',
+      confirmStyle: 'amber',
+    });
+  };
+
+  // Open Delete Dialog
+  const openDeleteDialog = (meal) => {
+    setActionInput('');
+    setActionDialog({
+      type: 'delete',
+      meal,
+      title: 'Delete Meal Listing',
+      description: `Permanently delete "${meal.name}"? This action cannot be undone.`,
+      confirmLabel: 'Delete Listing',
+      confirmStyle: 'rose',
+    });
+  };
+
+  // Open Seed Reset Dialog
+  const openSeedResetDialog = () => {
+    setActionInput('');
+    setActionDialog({
+      type: 'seed-reset',
+      title: 'Reload Seed Demonstration Data',
+      description:
+        'Reset database with fresh SSU Bulan Campus sample demonstration data? Any unsaved edits will be restored to seed defaults.',
+      confirmLabel: 'Reload Seed Data',
+      confirmStyle: 'dark',
+    });
+  };
+
+  const handleConfirmActionDialog = async (e) => {
+    e.preventDefault();
+    if (!actionDialog) return;
+
+    const { type, meal } = actionDialog;
     setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/meals/${meal.id}/flag`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminEmail}`,
-        },
-        body: JSON.stringify({ reason }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
 
-      showBanner(`"${meal.name}" has been FLAGGED and pulled from the public directory.`);
-      fetchMeals();
+    try {
+      if (type === 'verify') {
+        const res = await fetch(`/api/admin/meals/${meal.id}/verify`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminEmail}`,
+          },
+          body: JSON.stringify({ notes: actionInput }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        showBanner(`Successfully verified "${meal.name}". Published to public directory.`);
+      } else if (type === 'flag') {
+        if (!actionInput.trim()) {
+          throw new Error('Flagging reason is required.');
+        }
+        const res = await fetch(`/api/admin/meals/${meal.id}/flag`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminEmail}`,
+          },
+          body: JSON.stringify({ reason: actionInput.trim() }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        showBanner(`"${meal.name}" has been FLAGGED and withdrawn from the public directory.`);
+      } else if (type === 'archive') {
+        const res = await fetch(`/api/admin/meals/${meal.id}/archive`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminEmail}` },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        showBanner(`"${meal.name}" archived.`);
+        setShowMealModal(false);
+        setEditingMeal(null);
+      } else if (type === 'delete') {
+        const res = await fetch(`/api/admin/meals/${meal.id}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${adminEmail}` },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        showBanner(`"${meal.name}" deleted.`);
+      } else if (type === 'seed-reset') {
+        const res = await fetch('/api/admin/seed-reset', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminEmail}` },
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error);
+        showBanner('Database reset successfully to clean sample seed state.');
+      }
+
+      setActionDialog(null);
       fetchDashboard();
+      fetchMeals();
+      fetchReports();
+      fetchAuditLogs();
     } catch (err) {
       showBanner(err.message, 'error');
     } finally {
@@ -266,30 +337,6 @@ export const AdminPage = ({
     }
   };
 
-  // State Transition Actions: Archive
-  const handleArchiveMeal = async (meal) => {
-    if (!window.confirm(`Archive "${meal.name}"? It will be removed from active listings.`)) return;
-
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/admin/meals/${meal.id}/archive`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminEmail}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-
-      showBanner(`"${meal.name}" archived.`);
-      fetchMeals();
-      fetchDashboard();
-    } catch (err) {
-      showBanner(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // State Transition Actions: Reopen
   const handleReopenMeal = async (meal) => {
     setLoading(true);
     try {
@@ -310,75 +357,62 @@ export const AdminPage = ({
     }
   };
 
-  // Reset Sample Seed Database
-  const handleResetSeed = async () => {
-    if (
-      !window.confirm(
-        'Reset database with fresh SSU Bulan Campus sample demonstration data?'
-      )
-    ) {
-      return;
-    }
-    setLoading(true);
-    try {
-      const res = await fetch('/api/admin/seed-reset', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${adminEmail}` },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      showBanner('Database reset successfully to clean sample seed state.');
-      fetchDashboard();
-      fetchMeals();
-      fetchReports();
-      fetchAuditLogs();
-    } catch (err) {
-      showBanner(err.message, 'error');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // Status Badge Helper
   const renderStatusBadge = (status) => {
     switch (status) {
       case 'VERIFIED':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
-            <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-            <span>VERIFIED</span>
+          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+            VERIFIED
           </span>
         );
       case 'DRAFT':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-stone-200 text-stone-800">
-            <SlidersHorizontal className="w-3 h-3 text-stone-600" />
-            <span>DRAFT</span>
+          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
+            DRAFT
           </span>
         );
       case 'FLAGGED':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
-            <Flag className="w-3 h-3 text-rose-600" />
-            <span>FLAGGED</span>
+          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
+            FLAGGED
           </span>
         );
       case 'ARCHIVED':
         return (
-          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
-            <Archive className="w-3 h-3 text-amber-600" />
-            <span>ARCHIVED</span>
+          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
+            ARCHIVED
           </span>
         );
+      default:
+        return null;
     }
   };
 
+  const formatVerificationDate = (isoString) => {
+    if (!isoString) return null;
+    return new Date(isoString).toLocaleDateString('en-US', {
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+  };
+
+  const formatShortDate = (isoString) => {
+    if (!isoString) return '—';
+    return new Date(isoString).toLocaleDateString('en-US');
+  };
+
+  const totalMealCount = metrics?.totalListings ?? meals.length;
+  const openReportCount =
+    metrics?.pendingReports ??
+    reports.filter((r) => r.status === 'PENDING' || r.status === 'UNDER_REVIEW').length;
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-5">
       {/* Top Banner Notice */}
       {bannerMessage && (
         <div
-          className={`p-4 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs transition ${
+          className={`p-3.5 rounded-2xl text-xs font-semibold flex items-center justify-between shadow-xs transition ${
             bannerMessage.type === 'success'
               ? 'bg-emerald-50 text-emerald-900 border border-emerald-200'
               : 'bg-rose-50 text-rose-900 border border-rose-200'
@@ -386,6 +420,7 @@ export const AdminPage = ({
         >
           <span>{bannerMessage.text}</span>
           <button
+            type="button"
             onClick={() => setBannerMessage(null)}
             className="text-stone-400 hover:text-stone-700"
           >
@@ -394,142 +429,84 @@ export const AdminPage = ({
         </div>
       )}
 
-      {/* Admin Auth Header & Session Controls */}
-      <div className="bg-stone-900 rounded-3xl p-6 text-white flex flex-col md:flex-row md:items-center justify-between gap-6 shadow-md">
+      {/* Admin Auth Header */}
+      <div className="bg-[#047857] rounded-3xl p-6 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-emerald-500 text-stone-950 flex items-center justify-center font-bold">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-              Administrator & Verifier Portal
-            </h1>
-          </div>
-          <p className="text-xs text-stone-400">
-            Sorsogon State University Bulan Campus Food Security & Audit System
+          <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
+            Admin Dashboard
+          </h1>
+          <p className="text-xs text-emerald-100/90">
+            Sorsogon State University Bulan Campus Food Security &amp; Audit System
           </p>
         </div>
 
-        {/* Auth control */}
-        <div className="flex flex-wrap items-center gap-3">
-          {adminEmail ? (
-            <div className="flex items-center gap-3 bg-stone-800/90 px-4 py-2 rounded-2xl border border-stone-700">
-              <div className="text-left">
-                <div className="text-[10px] uppercase font-bold text-emerald-400 tracking-wider">
-                  Authorized Verifier
-                </div>
-                <div className="text-xs font-mono font-medium text-stone-200">
-                  {adminEmail}
-                </div>
-              </div>
-              <button
-                onClick={handleLogout}
-                className="p-1.5 rounded-lg text-stone-400 hover:text-rose-400 hover:bg-stone-700/60 transition"
-                title="Sign out"
-              >
-                <LogOut className="w-4 h-4" />
-              </button>
+        <div className="flex items-center gap-3 bg-[#A7F3D0]/85 px-4 py-2.5 rounded-2xl border border-emerald-300/60 self-start md:self-auto">
+          <div className="text-left">
+            <div className="text-[10px] uppercase font-bold text-[#065F46] tracking-wider">
+              Authorized Verifier
             </div>
-          ) : (
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-              <div className="relative">
-                <input
-                  type="email"
-                  value={inputEmail}
-                  onChange={(e) => setInputEmail(e.target.value)}
-                  placeholder="Enter authorized verifier email..."
-                  className="px-3 py-2 rounded-xl bg-stone-800 text-xs text-stone-100 border border-stone-700 focus:outline-none focus:ring-2 focus:ring-emerald-500 w-64"
-                />
-              </div>
-              <button
-                onClick={() => handleLogin(inputEmail)}
-                className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs transition"
-              >
-                Authenticate
-              </button>
+            <div className="text-xs font-semibold text-[#022c22]">
+              {adminEmail}
             </div>
-          )}
-        </div>
-      </div>
-
-      {/* Allowlist Helper Information */}
-      <div className="px-4 py-2.5 rounded-2xl bg-stone-100 border border-stone-200/80 text-xs text-stone-600 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <Lock className="w-3.5 h-3.5 text-stone-500" />
-          <span>
-            Server-side Allowlist Enforced: <strong>edoygobole29@gmail.com</strong>, <strong>verifier.bulan@sorsu.edu.ph</strong>, <strong>admin@sorsu.edu.ph</strong>
-          </span>
-        </div>
-        <div className="flex items-center gap-2">
+          </div>
           <button
-            onClick={() => handleLogin('edoygobole29@gmail.com')}
-            className="text-[11px] underline text-emerald-700 hover:text-emerald-900"
+            type="button"
+            onClick={handleLogout}
+            className="px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-xs font-bold text-white transition shadow-2xs"
           >
-            Switch to edoygobole29@gmail.com
-          </button>
-          <span>•</span>
-          <button
-            onClick={() => handleLogin('verifier.bulan@sorsu.edu.ph')}
-            className="text-[11px] underline text-emerald-700 hover:text-emerald-900"
-          >
-            Switch to SorsU Verifier
+            Log out
           </button>
         </div>
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex border-b border-stone-200 overflow-x-auto gap-2">
+      <div className="flex border-b border-stone-200 overflow-x-auto gap-1">
         <button
+          type="button"
           onClick={() => setActiveTab('overview')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'overview'
-              ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50'
+              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
               : 'border-transparent text-stone-600 hover:text-stone-900'
           }`}
         >
-          <Activity className="w-4 h-4" />
-          <span>Dashboard Overview</span>
+          Dashboard Overview
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('meals')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'meals'
-              ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50'
+              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
               : 'border-transparent text-stone-600 hover:text-stone-900'
           }`}
         >
-          <SlidersHorizontal className="w-4 h-4" />
-          <span>Meal Listings ({meals.length || '...'})</span>
+          Meal Listings ({totalMealCount})
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('reports')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'reports'
-              ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50'
+              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
               : 'border-transparent text-stone-600 hover:text-stone-900'
           }`}
         >
-          <Flag className="w-4 h-4" />
-          <span>Student Reports</span>
-          {metrics?.pendingReports > 0 && (
-            <span className="px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[10px]">
-              {metrics.pendingReports}
-            </span>
-          )}
+          Student Reports ({openReportCount})
         </button>
 
         <button
+          type="button"
           onClick={() => setActiveTab('audit')}
-          className={`flex items-center gap-2 px-4 py-2.5 text-xs font-bold border-b-2 transition whitespace-nowrap ${
+          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'audit'
-              ? 'border-emerald-600 text-emerald-800 bg-emerald-50/50'
+              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
               : 'border-transparent text-stone-600 hover:text-stone-900'
           }`}
         >
-          <History className="w-4 h-4" />
-          <span>Administrative Audit Trail</span>
+          Administrative Audit Trail
         </button>
       </div>
 
@@ -539,70 +516,70 @@ export const AdminPage = ({
           {/* Metrics Grid */}
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
             <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-500">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-500">
                 Total Listings
               </span>
               <div className="text-2xl font-black text-stone-900 mt-1">
-                {metrics?.totalListings ?? '...'}
+                {metrics?.totalListings ?? '—'}
               </div>
             </div>
 
             <div className="bg-emerald-50/70 p-4 rounded-2xl border border-emerald-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-700">
                 Verified
               </span>
               <div className="text-2xl font-black text-emerald-700 mt-1">
-                {metrics?.verifiedMeals ?? '...'}
+                {metrics?.verifiedMeals ?? '—'}
               </div>
             </div>
 
-            <div className="bg-stone-50 p-4 rounded-2xl border border-stone-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-600">
+            <div className="bg-white p-4 rounded-2xl border border-stone-200 shadow-2xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-stone-600">
                 Drafts
               </span>
               <div className="text-2xl font-black text-stone-700 mt-1">
-                {metrics?.draftListings ?? '...'}
+                {metrics?.draftListings ?? '—'}
               </div>
             </div>
 
             <div className="bg-rose-50/70 p-4 rounded-2xl border border-rose-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700">
                 Flagged
               </span>
               <div className="text-2xl font-black text-rose-700 mt-1">
-                {metrics?.flaggedListings ?? '...'}
+                {metrics?.flaggedListings ?? '—'}
               </div>
             </div>
 
             <div className="bg-amber-50/70 p-4 rounded-2xl border border-amber-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-amber-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
                 Archived
               </span>
               <div className="text-2xl font-black text-amber-700 mt-1">
-                {metrics?.archivedListings ?? '...'}
+                {metrics?.archivedListings ?? '—'}
               </div>
             </div>
 
-            <div className="bg-rose-100/70 p-4 rounded-2xl border border-rose-300 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-rose-900">
+            <div className="bg-rose-50/90 p-4 rounded-2xl border border-rose-200 shadow-2xs">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
                 Pending Reports
               </span>
-              <div className="text-2xl font-black text-rose-900 mt-1">
-                {metrics?.pendingReports ?? '...'}
+              <div className="text-2xl font-black text-rose-800 mt-1">
+                {metrics?.pendingReports ?? '—'}
               </div>
             </div>
 
             <div className="bg-teal-50/70 p-4 rounded-2xl border border-teal-200 shadow-2xs">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-teal-800">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-teal-800">
                 Total Choices
               </span>
               <div className="text-2xl font-black text-teal-700 mt-1">
-                {metrics?.totalMealChoices ?? '...'}
+                {metrics?.totalMealChoices ?? '—'}
               </div>
             </div>
           </div>
 
-          {/* Real Recharts Visualizations */}
+          {/* Charts */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             {/* Chart 1: Dietary Distribution */}
             <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-2xs space-y-4">
@@ -617,17 +594,30 @@ export const AdminPage = ({
               <div className="h-64 w-full">
                 {chartData?.dietaryDistribution && chartData.dietaryDistribution.length > 0 ? (
                   <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chartData.dietaryDistribution}>
-                      <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
+                    <BarChart
+                      data={chartData.dietaryDistribution}
+                      margin={{ top: 22, right: 8, left: 8, bottom: 5 }}
+                    >
+                      <XAxis
+                        dataKey="name"
+                        tick={{ fontSize: 11, fill: '#57534e' }}
+                        axisLine={false}
+                        tickLine={false}
+                      />
+                      <YAxis hide allowDecimals={false} />
                       <Tooltip />
-                      <Bar dataKey="count" fill="#059669" radius={[6, 6, 0, 0]}>
+                      <Bar dataKey="count" radius={[6, 6, 0, 0]}>
                         {chartData.dietaryDistribution.map((_, index) => (
                           <Cell
                             key={`cell-${index}`}
-                            fill={['#059669', '#0d9488', '#0284c7', '#6366f1', '#d97706'][index % 5]}
+                            fill={DIETARY_CHART_COLORS[index % DIETARY_CHART_COLORS.length]}
                           />
                         ))}
+                        <LabelList
+                          dataKey="count"
+                          position="top"
+                          style={{ fill: '#1c1917', fontSize: 11, fontWeight: 700 }}
+                        />
                       </Bar>
                     </BarChart>
                   </ResponsiveContainer>
@@ -639,14 +629,14 @@ export const AdminPage = ({
               </div>
             </div>
 
-            {/* Chart 2: Top Chosen Meals ("I Chose This" Events) */}
+            {/* Chart 2: Top Chosen Meals */}
             <div className="bg-white p-6 rounded-3xl border border-stone-200 shadow-2xs space-y-4">
               <div>
                 <h3 className="font-bold text-sm text-stone-900">
-                  Top Student Meal Choices ("I Chose This" Intent)
+                  Top Student Meal Choices (&quot;I Chose This&quot; Intent)
                 </h3>
                 <p className="text-xs text-stone-500">
-                  Total student taps recorded in database per verified meal
+                  Total student taps recorded per verified meal
                 </p>
               </div>
               <div className="h-64 w-full">
@@ -655,17 +645,30 @@ export const AdminPage = ({
                     <BarChart
                       data={chartData.topChosenMeals}
                       layout="vertical"
-                      margin={{ left: 40 }}
+                      margin={{ top: 8, right: 36, left: 8, bottom: 8 }}
                     >
-                      <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11 }} />
+                      <XAxis type="number" hide allowDecimals={false} />
                       <YAxis
                         type="category"
                         dataKey="name"
-                        width={130}
-                        tick={{ fontSize: 11 }}
+                        width={165}
+                        tick={{ fontSize: 11, fill: '#44403c' }}
+                        axisLine={false}
+                        tickLine={false}
                       />
                       <Tooltip />
-                      <Bar dataKey="choiceCount" fill="#0284c7" radius={[0, 6, 6, 0]} />
+                      <Bar
+                        dataKey="choiceCount"
+                        fill="#0284c7"
+                        radius={[0, 6, 6, 0]}
+                        barSize={20}
+                      >
+                        <LabelList
+                          dataKey="choiceCount"
+                          position="right"
+                          style={{ fill: '#1c1917', fontSize: 11, fontWeight: 700 }}
+                        />
+                      </Bar>
                     </BarChart>
                   </ResponsiveContainer>
                 ) : (
@@ -677,111 +680,111 @@ export const AdminPage = ({
             </div>
           </div>
 
-          {/* Quick Actions & Seed Tools */}
-          <div className="bg-stone-50 rounded-2xl p-4 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
+          {/* Database State & Seed Reset Bar */}
+          <div className="bg-white rounded-2xl p-4 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-stone-600">
-              Database state: <strong>SQLite (WAL mode enabled)</strong> • Seed data clearly marked as demonstration records.
+              Database state: SQLite (WAL mode enabled) + Supabase Sync • Seed data clearly marked as demonstration records.
             </div>
-            <div className="flex items-center gap-2">
-              <button
-                onClick={handleResetSeed}
-                className="px-3 py-1.5 rounded-xl border border-stone-300 text-xs font-semibold text-stone-700 hover:bg-white transition flex items-center gap-1.5 shadow-2xs"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>Reload Seed Demonstration Data</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={openSeedResetDialog}
+              disabled={loading}
+              className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50 transition shadow-2xs"
+            >
+              Reload Seed Demonstration Data
+            </button>
           </div>
         </div>
       )}
 
-      {/* TAB 2: MEAL MANAGEMENT TABLE */}
+      {/* TAB 2: MEAL LISTINGS */}
       {activeTab === 'meals' && (
         <div className="space-y-4">
-          {/* Controls: Search, Status Filter, and Add Meal button */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {['ALL', 'VERIFIED', 'DRAFT', 'FLAGGED', 'ARCHIVED'].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setMealStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
-                    mealStatusFilter === st
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
-                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <div className="relative">
-                <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  value={mealSearch}
-                  onChange={(e) => setMealSearch(e.target.value)}
-                  placeholder="Filter table..."
-                  className="pl-9 pr-3 py-1.5 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                />
-              </div>
-
+          {/* Status Pills */}
+          <div className="flex flex-wrap items-center gap-2">
+            {['ALL', 'VERIFIED', 'DRAFT', 'FLAGGED', 'ARCHIVED'].map((st) => (
               <button
-                onClick={() => {
-                  setEditingMeal(null);
-                  setShowMealModal(true);
-                }}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition shadow-2xs"
+                key={st}
+                type="button"
+                onClick={() => setMealStatusFilter(st)}
+                className={`px-4 py-1.5 rounded-full text-xs font-bold transition border ${
+                  mealStatusFilter === st
+                    ? 'bg-[#1A1B19] text-white border-[#1A1B19]'
+                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                }`}
               >
-                <Plus className="w-4 h-4" />
-                <span>Add Listing</span>
+                {st}
               </button>
-            </div>
+            ))}
           </div>
 
-          {/* Table */}
+          {/* Search Input */}
+          <input
+            type="text"
+            value={mealSearch}
+            onChange={(e) => setMealSearch(e.target.value)}
+            placeholder="Filter table..."
+            className="w-full px-4 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+
+          {/* Add Listing Action */}
+          <div>
+            <button
+              type="button"
+              onClick={() => {
+                setEditingMeal(null);
+                setShowMealModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs transition shadow-2xs"
+            >
+              <span>+ Add Listing</span>
+            </button>
+          </div>
+
+          {/* Meals Table */}
           <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs text-stone-700">
-                <thead className="bg-stone-50 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
+                <thead className="bg-stone-50/70 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
                   <tr>
-                    <th className="p-3.5">Meal Name</th>
-                    <th className="p-3.5">Stall / Vendor</th>
-                    <th className="p-3.5">Price</th>
-                    <th className="p-3.5">Dietary</th>
-                    <th className="p-3.5">Status</th>
-                    <th className="p-3.5">Verification</th>
-                    <th className="p-3.5 text-right">Actions</th>
+                    <th className="p-4">Meal Name</th>
+                    <th className="p-4">Stall / Vendor</th>
+                    <th className="p-4">Price</th>
+                    <th className="p-4">Dietary</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4">Verification</th>
+                    <th className="p-4">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-stone-100">
                   {meals.length > 0 ? (
                     meals.map((meal) => (
                       <tr key={meal.id} className="hover:bg-stone-50/60 transition">
-                        <td className="p-3.5 font-bold text-stone-900 max-w-[200px] truncate">
-                          {meal.name}
-                          {meal.isSampleSeed === 1 && (
-                            <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] bg-stone-100 text-stone-500">
-                              seed
-                            </span>
-                          )}
+                        <td className="p-4 font-bold text-stone-900">
+                          <button
+                            type="button"
+                            onClick={() => onOpenMealDetail && onOpenMealDetail(meal)}
+                            className="text-left hover:text-[#059669] transition"
+                          >
+                            {meal.name}
+                          </button>
                         </td>
-                        <td className="p-3.5 text-stone-600 max-w-[180px] truncate">
+                        <td className="p-4 text-stone-700">
                           <div className="font-medium text-stone-800">{meal.vendorName}</div>
-                          <div className="text-[10px] text-stone-400">{meal.vendorLocation}</div>
+                          <div className="text-[10px] text-stone-400">
+                            {meal.vendorLocation || 'Bulan Campus'}
+                          </div>
                         </td>
-                        <td className="p-3.5 font-bold text-stone-900">
+                        <td className="p-4 font-bold text-stone-900 whitespace-nowrap">
                           ₱{meal.price.toFixed(2)}
                         </td>
-                        <td className="p-3.5">
+                        <td className="p-4">
                           <div className="flex flex-wrap gap-1 max-w-[180px]">
                             {meal.dietaryRestrictions && meal.dietaryRestrictions.length > 0 ? (
-                              meal.dietaryRestrictions.map((d) => (
+                              meal.dietaryRestrictions.slice(0, 2).map((d) => (
                                 <span
                                   key={d}
-                                  className="px-1.5 py-0.5 rounded text-[10px] bg-emerald-50 text-emerald-800 border border-emerald-200/60"
+                                  className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200"
                                 >
                                   {d}
                                 </span>
@@ -791,52 +794,34 @@ export const AdminPage = ({
                             )}
                           </div>
                         </td>
-                        <td className="p-3.5">
+                        <td className="p-4 whitespace-nowrap">
                           {renderStatusBadge(meal.status)}
                         </td>
-                        <td className="p-3.5 text-[11px] text-stone-500">
+                        <td className="p-4 text-xs text-stone-500 whitespace-nowrap">
                           {meal.verifiedAt ? (
-                            <div>
-                              <div className="font-medium text-stone-700">
-                                {new Date(meal.verifiedAt).toLocaleDateString()}
-                              </div>
-                              <div className="text-[10px] text-stone-400 truncate max-w-[120px]">
-                                by {meal.verifiedByAdminName || 'Verifier'}
-                              </div>
-                            </div>
+                            formatVerificationDate(meal.verifiedAt)
                           ) : (
-                            <span className="text-stone-400 italic">Not Verified</span>
+                            <span className="text-stone-400">Not Verified</span>
                           )}
                         </td>
-                        <td className="p-3.5 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {/* View action */}
+                        <td className="p-4 whitespace-nowrap">
+                          <div className="flex items-center gap-2">
                             <button
-                              onClick={() => onOpenMealDetail(meal)}
-                              className="p-1 rounded-lg text-stone-500 hover:text-stone-900 hover:bg-stone-100"
-                              title="Preview as student"
-                            >
-                              <ExternalLink className="w-3.5 h-3.5" />
-                            </button>
-
-                            {/* Edit action */}
-                            <button
+                              type="button"
                               onClick={() => {
                                 setEditingMeal(meal);
                                 setShowMealModal(true);
                               }}
-                              className="p-1 rounded-lg text-emerald-600 hover:text-emerald-800 hover:bg-emerald-50 text-xs font-semibold"
-                              title="Edit listing details"
+                              className="px-3 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-800 text-xs font-semibold transition"
                             >
                               Edit
                             </button>
 
-                            {/* State transitions */}
                             {(meal.status === 'DRAFT' || meal.status === 'FLAGGED') && (
                               <button
-                                onClick={() => handleVerifyMeal(meal)}
-                                className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold shadow-2xs"
-                                title="Explicit verification review"
+                                type="button"
+                                onClick={() => openVerifyDialog(meal)}
+                                className="px-3 py-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold transition"
                               >
                                 Verify
                               </button>
@@ -844,31 +829,31 @@ export const AdminPage = ({
 
                             {meal.status === 'VERIFIED' && (
                               <button
-                                onClick={() => handleFlagMeal(meal)}
-                                className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold border border-rose-200"
-                                title="Flag issue / withdraw from directory"
+                                type="button"
+                                onClick={() => openFlagDialog(meal)}
+                                className="px-3 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition"
                               >
                                 Flag
                               </button>
                             )}
 
-                            {meal.status !== 'ARCHIVED' ? (
+                            {meal.status === 'ARCHIVED' && (
                               <button
-                                onClick={() => handleArchiveMeal(meal)}
-                                className="p-1 rounded-lg text-stone-400 hover:text-stone-600"
-                                title="Archive listing"
-                              >
-                                <Archive className="w-3.5 h-3.5" />
-                              </button>
-                            ) : (
-                              <button
+                                type="button"
                                 onClick={() => handleReopenMeal(meal)}
-                                className="px-2 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-[11px] font-semibold"
-                                title="Reopen as DRAFT"
+                                className="px-3 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold transition"
                               >
                                 Reopen
                               </button>
                             )}
+
+                            <button
+                              type="button"
+                              onClick={() => openDeleteDialog(meal)}
+                              className="px-3 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition"
+                            >
+                              Delete
+                            </button>
                           </div>
                         </td>
                       </tr>
@@ -890,98 +875,92 @@ export const AdminPage = ({
       {/* TAB 3: STUDENT REPORTS */}
       {activeTab === 'reports' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              {['ALL', 'PENDING', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'].map((st) => (
-                <button
-                  key={st}
-                  onClick={() => setReportStatusFilter(st)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition border ${
-                    reportStatusFilter === st
-                      ? 'bg-stone-900 text-white border-stone-900 shadow-2xs'
-                      : 'bg-white text-stone-600 border-stone-200 hover:bg-stone-50'
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-
-            <button
-              onClick={fetchReports}
-              className="p-1.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+          <div className="flex flex-wrap items-center gap-2">
+            {['ALL', 'PENDING', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'].map((st) => (
+              <button
+                key={st}
+                type="button"
+                onClick={() => setReportStatusFilter(st)}
+                className={`px-4 py-1.5 rounded-full text-xs font-bold transition border ${
+                  reportStatusFilter === st
+                    ? 'bg-[#1A1B19] text-white border-[#1A1B19]'
+                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                }`}
+              >
+                {st}
+              </button>
+            ))}
           </div>
 
           <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-2xs">
-            <table className="w-full text-left text-xs text-stone-700">
-              <thead className="bg-stone-50 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
-                <tr>
-                  <th className="p-3.5">Ref Code</th>
-                  <th className="p-3.5">Meal / Vendor</th>
-                  <th className="p-3.5">Category</th>
-                  <th className="p-3.5">Report Description</th>
-                  <th className="p-3.5">Date Submitted</th>
-                  <th className="p-3.5">Status</th>
-                  <th className="p-3.5 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100">
-                {reports.length > 0 ? (
-                  reports.map((rpt) => (
-                    <tr key={rpt.id} className="hover:bg-stone-50/60 transition">
-                      <td className="p-3.5 font-mono font-bold text-stone-900">
-                        {rpt.referenceCode}
-                      </td>
-                      <td className="p-3.5 max-w-[160px] truncate">
-                        <div className="font-bold text-stone-900">{rpt.mealName}</div>
-                        <div className="text-[10px] text-stone-400">{rpt.vendorName}</div>
-                      </td>
-                      <td className="p-3.5 font-medium text-stone-800">
-                        {rpt.category}
-                      </td>
-                      <td className="p-3.5 text-stone-600 max-w-xs truncate">
-                        {rpt.description}
-                      </td>
-                      <td className="p-3.5 text-[11px] text-stone-500">
-                        {new Date(rpt.submittedAt).toLocaleDateString()}
-                      </td>
-                      <td className="p-3.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                            rpt.status === 'PENDING'
-                              ? 'bg-rose-100 text-rose-800'
-                              : rpt.status === 'UNDER_REVIEW'
-                              ? 'bg-amber-100 text-amber-800'
-                              : rpt.status === 'RESOLVED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : 'bg-stone-100 text-stone-600'
-                          }`}
-                        >
-                          {rpt.status}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-right">
-                        <button
-                          onClick={() => setInspectingReport(rpt)}
-                          className="px-2.5 py-1 rounded-lg bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs transition shadow-2xs"
-                        >
-                          Review & Action
-                        </button>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-stone-700">
+                <thead className="bg-stone-50/70 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
+                  <tr>
+                    <th className="p-4">Ref Code</th>
+                    <th className="p-4">Meal / Vendor</th>
+                    <th className="p-4">Category</th>
+                    <th className="p-4">Report Description</th>
+                    <th className="p-4">Date</th>
+                    <th className="p-4">Status</th>
+                    <th className="p-4">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100">
+                  {reports.length > 0 ? (
+                    reports.map((rpt) => (
+                      <tr key={rpt.id} className="hover:bg-stone-50/60 transition">
+                        <td className="p-4 font-mono font-bold text-stone-900 whitespace-nowrap">
+                          {rpt.referenceCode}
+                        </td>
+                        <td className="p-4">
+                          <div className="font-bold text-stone-900">{rpt.mealName}</div>
+                        </td>
+                        <td className="p-4 text-stone-700 whitespace-nowrap">
+                          {rpt.category}
+                        </td>
+                        <td className="p-4 text-stone-600 max-w-xs">
+                          {rpt.description}
+                        </td>
+                        <td className="p-4 text-stone-500 whitespace-nowrap">
+                          {formatShortDate(rpt.submittedAt)}
+                        </td>
+                        <td className="p-4 whitespace-nowrap">
+                          <span
+                            className={`inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold border ${
+                              rpt.status === 'PENDING'
+                                ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                : rpt.status === 'UNDER_REVIEW'
+                                ? 'bg-amber-50 text-amber-800 border-amber-200'
+                                : rpt.status === 'RESOLVED'
+                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                : 'bg-stone-100 text-stone-600 border-stone-200'
+                            }`}
+                          >
+                            {rpt.status}
+                          </span>
+                        </td>
+                        <td className="p-4 whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => setInspectingReport(rpt)}
+                            className="px-3.5 py-1.5 rounded-lg bg-[#1A1B19] hover:bg-stone-800 text-white font-semibold text-xs transition shadow-2xs"
+                          >
+                            Review &amp; Action
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={7} className="p-8 text-center text-xs text-stone-400">
+                        No reports found for this status.
                       </td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={7} className="p-8 text-center text-xs text-stone-400">
-                      No reports found for this status.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -989,61 +968,55 @@ export const AdminPage = ({
       {/* TAB 4: AUDIT LOGS */}
       {activeTab === 'audit' && (
         <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="font-bold text-sm text-stone-900">
-              Administrative Audit Log (Immutable Record)
-            </h3>
-            <button
-              onClick={fetchAuditLogs}
-              className="p-1.5 rounded-xl border border-stone-200 text-stone-600 hover:bg-stone-50"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
-          </div>
+          <h3 className="font-bold text-base text-stone-900">
+            Administrative Audit Log (Immutable Record)
+          </h3>
 
           <div className="bg-white rounded-2xl border border-stone-200 overflow-hidden shadow-2xs">
-            <table className="w-full text-left text-xs text-stone-700">
-              <thead className="bg-stone-50 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
-                <tr>
-                  <th className="p-3.5">Timestamp</th>
-                  <th className="p-3.5">Administrator</th>
-                  <th className="p-3.5">Action</th>
-                  <th className="p-3.5">Target Entity</th>
-                  <th className="p-3.5">Change Details</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-stone-100 font-mono text-[11px]">
-                {auditLogs.length > 0 ? (
-                  auditLogs.map((log) => (
-                    <tr key={log.id} className="hover:bg-stone-50/60">
-                      <td className="p-3.5 text-stone-500 whitespace-nowrap">
-                        {new Date(log.createdAt).toLocaleString()}
-                      </td>
-                      <td className="p-3.5 font-bold text-stone-900 whitespace-nowrap">
-                        {log.adminEmail}
-                      </td>
-                      <td className="p-3.5">
-                        <span className="px-2 py-0.5 rounded-md bg-stone-100 text-stone-800 font-bold">
-                          {log.action}
-                        </span>
-                      </td>
-                      <td className="p-3.5 text-stone-600 whitespace-nowrap">
-                        {log.entityType} ({log.entityId})
-                      </td>
-                      <td className="p-3.5 text-stone-600 max-w-sm truncate">
-                        {log.changeDetails}
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs text-stone-700">
+                <thead className="bg-stone-50/70 border-b border-stone-200 uppercase font-bold tracking-wider text-stone-500 text-[10px]">
+                  <tr>
+                    <th className="p-4">Timestamp</th>
+                    <th className="p-4">Administrator</th>
+                    <th className="p-4">Action</th>
+                    <th className="p-4">Target Entity</th>
+                    <th className="p-4">Change Details</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 text-xs">
+                  {auditLogs.length > 0 ? (
+                    auditLogs.map((log) => (
+                      <tr key={log.id} className="hover:bg-stone-50/60">
+                        <td className="p-4 text-stone-500 whitespace-nowrap">
+                          {new Date(log.createdAt).toLocaleString()}
+                        </td>
+                        <td className="p-4 font-bold text-stone-900 whitespace-nowrap">
+                          {log.adminEmail}
+                        </td>
+                        <td className="p-4 whitespace-nowrap">
+                          <span className="px-2.5 py-0.5 rounded-md bg-stone-100 text-stone-800 font-mono font-bold text-[11px]">
+                            {log.action}
+                          </span>
+                        </td>
+                        <td className="p-4 text-stone-700 whitespace-nowrap">
+                          {log.entityType} ({log.entityId})
+                        </td>
+                        <td className="p-4 text-stone-600 font-mono text-[11px] break-all max-w-md">
+                          {log.changeDetails}
+                        </td>
+                      </tr>
+                    ))
+                  ) : (
+                    <tr>
+                      <td colSpan={5} className="p-8 text-center text-xs text-stone-400">
+                        No audit records logged yet.
                       </td>
                     </tr>
-                  ))
-                ) : (
-                  <tr>
-                    <td colSpan={5} className="p-8 text-center text-xs text-stone-400 font-sans">
-                      No audit records logged yet.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
+                  )}
+                </tbody>
+              </table>
+            </div>
           </div>
         </div>
       )}
@@ -1058,6 +1031,7 @@ export const AdminPage = ({
             setShowMealModal(false);
             setEditingMeal(null);
           }}
+          onArchive={(meal) => openArchiveDialog(meal)}
           onSuccess={(saved) => {
             setShowMealModal(false);
             setEditingMeal(null);
@@ -1081,6 +1055,79 @@ export const AdminPage = ({
             fetchDashboard();
           }}
         />
+      )}
+
+      {/* In-App Confirmation & Audit Input Modal */}
+      {actionDialog && (
+        <div
+          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !loading && setActionDialog(null)}
+        >
+          <div
+            className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-stone-200 p-6 space-y-4 my-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-bold text-base text-stone-900">
+                {actionDialog.title}
+              </h3>
+              <button
+                type="button"
+                onClick={() => !loading && setActionDialog(null)}
+                className="w-7 h-7 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 flex items-center justify-center transition"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-stone-600 leading-relaxed">
+              {actionDialog.description}
+            </p>
+
+            <form onSubmit={handleConfirmActionDialog} className="space-y-4">
+              {actionDialog.inputLabel && (
+                <div>
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+                    {actionDialog.inputLabel}
+                  </label>
+                  <textarea
+                    value={actionInput}
+                    onChange={(e) => setActionInput(e.target.value)}
+                    rows={3}
+                    required={actionDialog.type === 'flag'}
+                    className="w-full p-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setActionDialog(null)}
+                  disabled={loading}
+                  className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className={`px-4 py-2 rounded-xl text-white text-xs font-bold shadow-xs transition disabled:opacity-50 ${
+                    actionDialog.confirmStyle === 'rose'
+                      ? 'bg-rose-600 hover:bg-rose-700'
+                      : actionDialog.confirmStyle === 'amber'
+                      ? 'bg-amber-600 hover:bg-amber-700'
+                      : actionDialog.confirmStyle === 'dark'
+                      ? 'bg-[#1A1B19] hover:bg-stone-800'
+                      : 'bg-[#059669] hover:bg-[#047857]'
+                  }`}
+                >
+                  {loading ? 'Processing...' : actionDialog.confirmLabel}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
       )}
     </div>
   );

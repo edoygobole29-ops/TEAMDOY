@@ -1,81 +1,78 @@
 import React from 'react';
-import { ShieldCheck, Search, ClipboardCheck, Flag, CheckCircle2 } from 'lucide-react';
 
 export const VerificationExplainer = () => {
   return (
-    <section className="bg-gradient-to-br from-emerald-50/70 via-stone-50 to-stone-100 rounded-3xl p-6 sm:p-10 border border-emerald-100/80 shadow-xs my-8">
-      <div className="max-w-3xl mx-auto text-center mb-10">
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-semibold mb-3">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>The Campus Verification Standard</span>
+    <section className="bg-[#EAF7F0]/85 rounded-3xl p-7 sm:p-10 border border-emerald-200/60">
+      <div className="max-w-2xl mx-auto text-center mb-8">
+        <div className="inline-flex items-center px-3.5 py-1 rounded-full bg-[#D1FAE5] text-[#065F46] text-xs font-semibold mb-3">
+          The Campus Verification Standard
         </div>
-        <h2 className="text-2xl sm:text-3xl font-extrabold text-stone-900 tracking-tight">
+        <h2 className="text-2xl sm:text-[28px] font-extrabold text-stone-900 tracking-tight">
           How SSU Bulan Meals Are Verified
         </h2>
-        <p className="mt-2 text-stone-600 text-sm sm:text-base leading-relaxed">
-          Students need trustworthy ingredient and dietary information, not guesswork.
-          Our team audits campus vendors in-person before any meal is published.
+        <p className="mt-2 text-stone-600 text-xs sm:text-sm leading-relaxed">
+          Students need trustworthy ingredient and dietary information, not guesswork. Our team audits campus vendors in-person before any meal is published.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
         {/* Step 1 */}
-        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs flex flex-col justify-between">
+        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center font-black mb-4">
-              1
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-sm shrink-0">
+                1
+              </div>
+              <h3 className="font-bold text-stone-900 text-base">
+                In-Person Stall Audit
+              </h3>
             </div>
-            <h3 className="font-bold text-stone-900 text-base mb-2 flex items-center gap-2">
-              <Search className="w-4 h-4 text-emerald-600" />
-              <span>In-Person Stall Audit</span>
-            </h3>
             <p className="text-xs text-stone-600 leading-relaxed">
-              Authorized student verifiers visit canteens across Bulan Campus, reviewing raw ingredients, cooking broths, and oils directly with food stall cooks.
+              Authorized student verifiers visit canteens across Bulan Campus, reviewing raw ingredients, broths, and oils with cooks.
             </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-stone-100 flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>No unverified assumptions</span>
+          <div className="mt-5 pt-3 border-t border-stone-100 text-xs text-emerald-700 font-semibold">
+            No unverified assumptions
           </div>
         </div>
 
         {/* Step 2 */}
-        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs flex flex-col justify-between">
+        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="w-10 h-10 rounded-xl bg-teal-100 text-teal-700 flex items-center justify-center font-black mb-4">
-              2
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-8 h-8 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center font-bold text-sm shrink-0">
+                2
+              </div>
+              <h3 className="font-bold text-stone-900 text-base">
+                Allergen & Diet Review
+              </h3>
             </div>
-            <h3 className="font-bold text-stone-900 text-base mb-2 flex items-center gap-2">
-              <ClipboardCheck className="w-4 h-4 text-teal-600" />
-              <span>Allergen & Diet Review</span>
-            </h3>
             <p className="text-xs text-stone-600 leading-relaxed">
-              Each meal is cross-checked against strict criteria for Halal, Vegan, Vegetarian, Gluten-Free, and major allergens like soy, eggs, and nuts.
+              Each meal is cross-checked against criteria for Halal, Vegan, Vegetarian, Gluten-Free, and major allergens.
             </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-stone-100 flex items-center gap-1.5 text-[11px] text-teal-700 font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Explicit verifier sign-off</span>
+          <div className="mt-5 pt-3 border-t border-stone-100 text-xs text-emerald-700 font-semibold">
+            Explicit verifier sign-off
           </div>
         </div>
 
         {/* Step 3 */}
-        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-xs flex flex-col justify-between">
+        <div className="bg-white rounded-2xl p-6 border border-stone-200/80 shadow-2xs flex flex-col justify-between">
           <div>
-            <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center font-black mb-4">
-              3
+            <div className="flex items-center gap-3 mb-3">
+              <div className="w-8 h-8 rounded-lg bg-amber-50 text-amber-700 flex items-center justify-center font-bold text-sm shrink-0">
+                3
+              </div>
+              <h3 className="font-bold text-stone-900 text-base">
+                Crowd Safety & Flagging
+              </h3>
             </div>
-            <h3 className="font-bold text-stone-900 text-base mb-2 flex items-center gap-2">
-              <Flag className="w-4 h-4 text-amber-600" />
-              <span>Crowd Safety & Flagging</span>
-            </h3>
             <p className="text-xs text-stone-600 leading-relaxed">
-              If a vendor alters a recipe or a student reports an undeclared topping, the listing is immediately FLAGGED and pulled from public view for investigation.
+              If a vendor alters a recipe or a student reports an undeclared topping, the listing is immediately FLAGGED for audit.
             </p>
           </div>
-          <div className="mt-4 pt-3 border-t border-stone-100 flex items-center gap-1.5 text-[11px] text-amber-700 font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Immediate safety response</span>
+          <div className="mt-5 pt-3 border-t border-stone-100 text-xs text-orange-600 font-semibold">
+            Immediate safety response
           </div>
         </div>
       </div>

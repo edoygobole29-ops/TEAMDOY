@@ -1,5 +1,25 @@
 import React, { useState } from 'react';
-import { ShieldCheck, MapPin, CheckCircle2, Flag } from 'lucide-react';
+import { Utensils } from 'lucide-react';
+
+const LOCAL_MEAL_PHOTO_MAP = [
+  { match: 'monggo', src: '/assets/aistudio/Ginisang_Monggo_with_Malunggay__Pork-Free__ad6fe8c0.jpg' },
+  { match: 'tokwa', src: '/assets/aistudio/Crispy_Tokwa_Bites_with_Calamansi-Glaze_6a6dbc15.jpg' },
+  { match: 'inasal', src: '/assets/aistudio/Halal_Chicken_Inasal_Rice_Bowl_b641a195.jpg' },
+  { match: 'laing', src: '/assets/aistudio/Laing_na_Dahon_ng_Gabi__Pure_Coconut_Milk__d687dea6.jpg' },
+  { match: 'lugaw', src: '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg' },
+  { match: 'bihon', src: '/assets/aistudio/Vegetable_Bihon_Guisado_ccc7febd.jpg' },
+  { match: 'kebab', src: '/assets/aistudio/Halal_Beef_Kebab_Plate_aa4b1119.jpg' },
+];
+
+function resolveMealImage(meal) {
+  if (meal?.imageUrl && !meal.imageUrl.includes('unsplash.com')) {
+    return meal.imageUrl;
+  }
+  const lower = (meal?.name || '').toLowerCase();
+  const matched = LOCAL_MEAL_PHOTO_MAP.find((item) => lower.includes(item.match));
+  if (matched) return matched.src;
+  return meal?.imageUrl || '';
+}
 
 export const MealCard = ({
   meal,
@@ -10,6 +30,7 @@ export const MealCard = ({
   const [chosen, setChosen] = useState(false);
   const [choiceLoading, setChoiceLoading] = useState(false);
   const [currentChoiceCount, setCurrentChoiceCount] = useState(meal.choiceCount || 0);
+  const [imgError, setImgError] = useState(false);
 
   const handleChoiceClick = async (e) => {
     e.stopPropagation();
@@ -17,7 +38,6 @@ export const MealCard = ({
 
     setChoiceLoading(true);
     try {
-      // Send anonymous meal-choice event
       const dedupToken =
         localStorage.getItem('cmg_student_token') ||
         'tok_' + Math.random().toString(36).substring(2, 10);
@@ -48,64 +68,56 @@ export const MealCard = ({
     ? new Date(meal.verifiedAt).toLocaleDateString('en-US', {
         month: 'short',
         day: 'numeric',
-        year: 'numeric',
       })
     : 'Verified';
+
+  const photoSrc = resolveMealImage(meal);
+  const visibleDietary = (meal.dietaryRestrictions || []).slice(0, 3);
 
   return (
     <article
       onClick={() => onSelect(meal)}
-      className="bg-white rounded-2xl border border-stone-200/80 shadow-xs hover:shadow-md hover:border-emerald-300 transition-all cursor-pointer flex flex-col overflow-hidden group"
+      className="bg-white rounded-2xl border border-stone-200 shadow-2xs hover:shadow-md hover:border-emerald-300 transition-all cursor-pointer flex flex-col overflow-hidden group"
     >
-      {/* Meal Image with Verification Badge Overlay */}
-      <div className="relative aspect-4/3 w-full bg-stone-100 overflow-hidden">
-        {meal.imageUrl ? (
+      {/* Meal Photo Container */}
+      <div className="relative aspect-[4/3] w-full bg-emerald-50/40 overflow-hidden">
+        {photoSrc && !imgError ? (
           <img
-            src={meal.imageUrl}
+            src={photoSrc}
             alt={meal.name}
-            className="w-full h-full object-cover group-hover:scale-102 transition duration-300"
+            referrerPolicy="no-referrer"
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex items-center justify-center bg-stone-100 text-stone-400">
-            <span className="text-sm font-medium">No Image Available</span>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-emerald-50 to-stone-100 text-emerald-700/70 px-4 text-center">
+            <Utensils className="w-7 h-7" />
+            <span className="text-xs font-medium text-stone-600 line-clamp-1">{meal.name}</span>
           </div>
         )}
 
-        {/* Verification Status Badge */}
-        <div className="absolute top-3 left-3 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-600/90 text-white text-xs font-semibold backdrop-blur-xs shadow-xs">
-          <ShieldCheck className="w-3.5 h-3.5" />
-          <span>VERIFIED • {formattedDate}</span>
+        {/* Verification Badge */}
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#059669]/95 text-white text-[11px] font-bold tracking-wide backdrop-blur-xs shadow-xs">
+          VERIFIED • {formattedDate}
         </div>
 
-        {/* Sample Seed Watermark if applicable */}
-        {meal.isSampleSeed === 1 && (
-          <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-stone-900/70 text-stone-200 text-[10px] font-medium backdrop-blur-xs">
-            Sample Seed
-          </div>
-        )}
-
-        {/* Price Tag in Philippine Pesos */}
-        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-white/95 text-stone-900 font-bold text-base shadow-sm backdrop-blur-xs border border-stone-200">
-          ₱{meal.price.toFixed(2)}
+        {/* Price Tag */}
+        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-white/95 text-stone-900 font-extrabold text-sm shadow-sm border border-stone-200/80 tabular-nums">
+          ₱{Number(meal.price || 0).toFixed(2)}
         </div>
       </div>
 
       {/* Content Section */}
-      <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
+      <div className="p-5 flex-1 flex flex-col">
         <div>
           {/* Vendor & Location */}
-          <div className="flex items-center gap-1.5 text-xs text-stone-500 mb-1.5">
-            <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-            <span className="font-medium text-stone-700 truncate">
-              {meal.vendorName || 'Campus Vendor'}
-            </span>
-            <span className="text-stone-300">•</span>
-            <span className="truncate">{meal.vendorLocation || 'SSU Bulan'}</span>
-          </div>
+          <p className="text-[11px] text-stone-500 mb-1 truncate">
+            {meal.vendorName || 'Campus Vendor'} • {meal.vendorLocation || 'SSU Bulan'}
+          </p>
 
           {/* Meal Title */}
-          <h3 className="font-bold text-base text-stone-900 group-hover:text-emerald-700 transition line-clamp-1 mb-2">
+          <h3 className="font-bold text-[15px] text-stone-900 group-hover:text-emerald-700 transition line-clamp-1 mb-1.5">
             {meal.name}
           </h3>
 
@@ -115,12 +127,12 @@ export const MealCard = ({
           </p>
 
           {/* Dietary Labels */}
-          {meal.dietaryRestrictions && meal.dietaryRestrictions.length > 0 && (
-            <div className="flex flex-wrap gap-1 mb-3">
-              {meal.dietaryRestrictions.map((diet) => (
+          {visibleDietary.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 mb-3">
+              {visibleDietary.map((diet) => (
                 <span
                   key={diet}
-                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/60"
+                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/70"
                 >
                   {diet}
                 </span>
@@ -128,44 +140,41 @@ export const MealCard = ({
             </div>
           )}
 
-          {/* Key Allergens Alert if any */}
+          {/* Declared Allergens Bar */}
           {meal.allergens && meal.allergens.length > 0 && (
-            <div className="text-[11px] text-amber-700 bg-amber-50 px-2 py-1 rounded-md border border-amber-200/50 mb-3 flex items-center gap-1">
-              <span className="font-medium">Declared Allergens:</span>
-              <span className="truncate">{meal.allergens.join(', ')}</span>
+            <div className="text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200/80 mb-3 truncate">
+              <span className="font-semibold">Declared Allergens: </span>
+              <span>{meal.allergens.join(', ')}</span>
             </div>
           )}
         </div>
 
-        {/* Footer Actions: "I Chose This" button and Details trigger */}
+        {/* Footer Actions */}
         <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 mt-auto">
-          {/* "I Chose This" action */}
           <button
+            type="button"
             onClick={handleChoiceClick}
             disabled={chosen || choiceLoading}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`inline-flex items-center px-3.5 py-2 rounded-lg text-xs font-semibold transition tabular-nums whitespace-nowrap ${
               chosen
                 ? 'bg-emerald-100 text-emerald-800 cursor-default'
-                : 'bg-emerald-600 hover:bg-emerald-700 text-white active:scale-95'
+                : 'bg-[#059669] hover:bg-[#047857] text-white active:scale-[0.98]'
             }`}
             title="Record that you chose this meal"
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>{chosen ? 'Chosen!' : 'I Chose This'}</span>
-            <span className="ml-0.5 opacity-80">({currentChoiceCount})</span>
+            {chosen ? `Chosen! (${currentChoiceCount})` : `I Chose This (${currentChoiceCount})`}
           </button>
 
-          {/* Report link button */}
           <button
+            type="button"
             onClick={(e) => {
               e.stopPropagation();
               onReport(meal);
             }}
-            className="p-1.5 rounded-lg text-stone-400 hover:text-rose-600 hover:bg-rose-50 transition text-xs flex items-center gap-1"
+            className="px-3.5 py-2 rounded-lg bg-white border border-stone-200 text-stone-700 hover:text-rose-700 hover:bg-rose-50 hover:border-rose-200 transition text-xs font-medium whitespace-nowrap"
             title="Report incorrect information"
           >
-            <Flag className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Report</span>
+            Report
           </button>
         </div>
       </div>

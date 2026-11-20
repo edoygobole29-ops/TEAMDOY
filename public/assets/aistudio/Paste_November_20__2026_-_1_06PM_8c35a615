@@ -1,0 +1,490 @@
+import { useMemo, useState, type ReactNode } from 'react'
+import { ALLERGENS, CATEGORIES, DIETS, SEED, SEED_AUDIT, SEED_REPORTS, type Meal, type Report } from './data/meals'
+
+type Page = 'home' | 'browse' | 'about' | 'admin'
+type Tab = 'overview' | 'meals' | 'reports' | 'audit'
+const peso = (n: number) => `₱${n.toFixed(2)}`
+const EMAIL = 'edoygobole29@gmail.com'
+const ALLOW = [EMAIL, 'verifier.bulan@sorsu.edu.ph', 'admin@sorsu.edu.ph']
+
+const btn = 'rounded-lg px-4 py-2 text-sm font-semibold transition-colors'
+const primary = `${btn} bg-emerald-600 text-white hover:bg-emerald-700`
+const outline = `${btn} border border-stone-300 bg-white text-stone-700 hover:bg-stone-50`
+const input = 'w-full rounded-xl border border-stone-300 bg-white px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100'
+const label = 'mb-1.5 block text-[11px] font-bold uppercase tracking-wide text-stone-700'
+
+function Chip({ children, tone = 'emerald' }: { children: ReactNode; tone?: 'emerald' | 'amber' | 'stone' | 'rose' }) {
+  const t = { emerald: 'bg-emerald-50 text-emerald-700 border-emerald-200', amber: 'bg-amber-50 text-amber-800 border-amber-200', stone: 'bg-stone-100 text-stone-800 border-stone-200', rose: 'bg-rose-100 text-rose-800 border-rose-200' }[tone]
+  return <span className={`inline-block rounded-md border px-2 py-0.5 text-[11px] font-semibold ${t}`}>{children}</span>
+}
+
+function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/50 p-4" onClick={onClose}>
+      <div className={`max-h-[92vh] w-full overflow-auto rounded-3xl bg-white shadow-2xl ${wide ? 'max-w-2xl' : 'max-w-lg'}`} onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between border-b border-stone-200 px-6 py-4">
+          <h2 className="text-base font-bold text-stone-900">{title}</h2>
+          <button aria-label="Close" onClick={onClose} className="h-8 w-8 rounded-full bg-stone-100 text-stone-600 hover:bg-stone-200">×</button>
+        </div>
+        <div className="p-6">{children}</div>
+      </div>
+    </div>
+  )
+}
+
+export default function App() {
+  const [page, setPage] = useState<Page>('home')
+  const [tab, setTab] = useState<Tab>('overview')
+  const [meals, setMeals] = useState<Meal[]>(SEED)
+  const [reports, setReports] = useState<Report[]>(SEED_REPORTS)
+  const [audit, setAudit] = useState(SEED_AUDIT)
+  const [admin, setAdmin] = useState(false)
+  const [chosen, setChosen] = useState<Set<string>>(new Set())
+  const [detail, setDetail] = useState<Meal | null>(null)
+  const [reportFor, setReportFor] = useState<Meal | null>(null)
+  const [reportDone, setReportDone] = useState<string | null>(null)
+  const [login, setLogin] = useState(false)
+  const [editing, setEditing] = useState<Meal | 'new' | null>(null)
+  const [reviewing, setReviewing] = useState<Report | null>(null)
+  const [q, setQ] = useState('')
+  const [diets, setDiets] = useState<string[]>([])
+  const [maxPrice, setMaxPrice] = useState(0)
+  const [sort, setSort] = useState('recent')
+
+  const go = (p: Page) => { setPage(p); window.scrollTo(0, 0) }
+  const log = (action: string, target: string, details: string) =>
+    setAudit((a) => [[new Date().toLocaleString(), EMAIL, action, target, details], ...a])
+  const choose = (m: Meal) => {
+    if (chosen.has(m.id)) return
+    setChosen(new Set(chosen).add(m.id))
+    setMeals((ms) => ms.map((x) => (x.id === m.id ? { ...x, choices: x.choices + 1 } : x)))
+    setDetail((d) => (d && d.id === m.id ? { ...d, choices: d.choices + 1 } : d))
+  }
+  const live = (m: Meal) => meals.find((x) => x.id === m.id) ?? m
+  const verified = meals.filter((m) => m.status === 'VERIFIED')
+
+  const filtered = useMemo(() => {
+    let r = verified.filter((m) =>
+      (!q || [m.name, m.vendor, m.location, ...m.ingredients].join(' ').toLowerCase().includes(q.toLowerCase())) &&
+      diets.every((d) => m.dietary.includes(d)) && (!maxPrice || m.price <= maxPrice))
+    const s: Record<string, (a: Meal, b: Meal) => number> = {
+      recent: (a, b) => +new Date(b.date) - +new Date(a.date), asc: (a, b) => a.price - b.price,
+      desc: (a, b) => b.price - a.price, chosen: (a, b) => b.choices - a.choices, az: (a, b) => a.name.localeCompare(b.name),
+    }
+    return r.sort(s[sort])
+  }, [verified, q, diets, maxPrice, sort])
+
+  const MealCard = ({ m }: { m: Meal }) => (
+    <article className="flex flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white transition-shadow hover:shadow-lg">
+      <button onClick={() => setDetail(m)} className="text-left">
+        <div className="relative h-44" style={{ background: m.tint }}>
+          <span className="absolute left-3 top-3 rounded-full bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white">VERIFIED • {m.date.slice(0, 6)}</span>
+          <span className="absolute bottom-3 right-3 rounded-xl border border-stone-200 bg-white px-3 py-1 text-base font-bold">{peso(m.price)}</span>
+          <span className="absolute bottom-3 left-3 text-xs font-medium text-stone-600">[Meal photo]</span>
+        </div>
+        <div className="space-y-2 p-4">
+          <p className="text-[11px] font-medium text-stone-500">{m.vendor} • {m.location}</p>
+          <h3 className="text-[15px] font-bold leading-snug text-stone-900">{m.name}</h3>
+          <p className="line-clamp-2 text-xs text-stone-600">{m.desc}</p>
+          <div className="flex flex-wrap gap-1.5">{m.dietary.slice(0, 3).map((d) => <Chip key={d}>{d}</Chip>)}</div>
+          {m.allergens.length > 0 && <div className="rounded-md border border-amber-200 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-700">Declared Allergens: {m.allergens.join(', ')}</div>}
+        </div>
+      </button>
+      <div className="mt-auto flex items-center justify-between border-t border-stone-100 p-4">
+        <button onClick={() => choose(m)} className={`${btn} py-1.5 text-xs ${chosen.has(m.id) ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-600 text-white hover:bg-emerald-700'}`}>
+          {chosen.has(m.id) ? 'Chosen' : 'I Chose This'} ({m.choices})
+        </button>
+        <button onClick={() => setReportFor(m)} className={`${outline} py-1.5 text-xs text-stone-500`}>Report</button>
+      </div>
+    </article>
+  )
+
+  const NavBtn = ({ p, children }: { p: Page; children: ReactNode }) => (
+    <button onClick={() => go(p)} className={`rounded-lg px-3.5 py-2 text-sm font-semibold ${page === p ? (p === 'admin' ? 'bg-stone-900 text-white' : 'bg-emerald-50 text-emerald-700') : 'text-stone-600 hover:bg-stone-100'}`}>{children}</button>
+  )
+
+  return (
+    <div className="min-h-screen bg-stone-50 text-stone-900">
+      <header className="sticky top-0 z-40 border-b border-stone-200 bg-white">
+        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
+          <button onClick={() => go('home')} className="flex items-center gap-3 text-left">
+            <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-600 text-xs font-bold text-white">CMG</span>
+            <span>
+              <span className="flex items-center gap-2 text-[17px] font-bold">Campus Meal Guide <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] text-emerald-700">SSU Bulan</span></span>
+              <span className="block text-[11px] text-stone-500">Sorsogon State University • College of ICT</span>
+            </span>
+          </button>
+          <nav className="hidden gap-1 md:flex">
+            <NavBtn p="home">Home</NavBtn><NavBtn p="browse">Browse Meals</NavBtn><NavBtn p="about">About</NavBtn>
+            {admin && <NavBtn p="admin">Admin Portal</NavBtn>}
+          </nav>
+          {admin
+            ? <span className="rounded-full border border-emerald-200 bg-emerald-50 px-4 py-1.5 text-xs font-bold text-emerald-700">E Verifier</span>
+            : <button onClick={() => setLogin(true)} className={outline}>Verifier Sign In</button>}
+        </div>
+      </header>
+
+      <main>
+        {page === 'home' && (
+          <>
+            <section className="border-b border-stone-200 bg-emerald-50 px-6 py-16 text-center">
+              <span className="rounded-full border border-emerald-200 bg-emerald-100 px-4 py-1.5 text-[11px] font-bold text-emerald-700">Sorsogon State University • Bulan Campus</span>
+              <h1 className="mx-auto mt-6 max-w-4xl text-4xl font-bold leading-tight md:text-5xl">Discover Affordable, Verified Meals Suited to Your Dietary Needs.</h1>
+              <p className="mx-auto mt-5 max-w-2xl text-stone-600">Never guess what is in your campus food again. Browse verified ingredients, allergens, and dietary classifications from stalls across Bulan Campus with prices starting at ₱25.</p>
+              <form className="mx-auto mt-8 flex max-w-3xl gap-2 rounded-2xl border border-stone-300 bg-white p-2" onSubmit={(e) => { e.preventDefault(); go('browse') }}>
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search meal name, stall, or ingredient (e.g. munggo, halal chicken, bihon)..." className="flex-1 bg-transparent px-3 text-sm outline-none" />
+                <button className={primary}>Find Your Meal →</button>
+              </form>
+              <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <span className="text-xs text-stone-500">Quick Dietary Access:</span>
+                {DIETS.map((d) => <button key={d} onClick={() => { setDiets([d]); go('browse') }} className="rounded-full border border-stone-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-stone-700 hover:border-emerald-400">{d}</button>)}
+              </div>
+            </section>
+            <section className="mx-auto max-w-7xl px-6 py-12">
+              <div className="mb-6 flex items-end justify-between">
+                <div>
+                  <p className="text-[11px] font-bold tracking-wide text-emerald-700">VERIFIED CAMPUS LISTINGS</p>
+                  <h2 className="text-2xl font-bold">Popular Verified Student Choices</h2>
+                  <p className="text-sm text-stone-500">Live records from SSU Bulan canteens, audited by student verifiers.</p>
+                </div>
+                <button onClick={() => { setDiets([]); setQ(''); go('browse') }} className={`${btn} bg-stone-100 text-stone-800`}>View All Directory Meals →</button>
+              </div>
+              <div className="grid gap-6 md:grid-cols-2 lg:grid-cols-3">{verified.slice(0, 6).map((m) => <MealCard key={m.id} m={m} />)}</div>
+              <div className="mt-12 rounded-3xl border border-emerald-100 bg-emerald-50 p-8">
+                <div className="text-center">
+                  <Chip>The Campus Verification Standard</Chip>
+                  <h2 className="mt-3 text-2xl font-bold">How SSU Bulan Meals Are Verified</h2>
+                  <p className="mx-auto mt-2 max-w-2xl text-sm text-stone-600">Students need trustworthy ingredient and dietary information, not guesswork. Our team audits campus vendors in-person before any meal is published.</p>
+                </div>
+                <div className="mt-8 grid gap-5 md:grid-cols-3">
+                  {[['1', 'In-Person Stall Audit', 'Authorized student verifiers visit canteens across Bulan Campus, reviewing raw ingredients, broths, and oils with cooks.', 'No unverified assumptions', 'bg-emerald-100 text-emerald-700'],
+                    ['2', 'Allergen & Diet Review', 'Each meal is cross-checked against criteria for Halal, Vegan, Vegetarian, Gluten-Free, and major allergens.', 'Explicit verifier sign-off', 'bg-teal-100 text-teal-700'],
+                    ['3', 'Crowd Safety & Flagging', 'If a vendor alters a recipe or a student reports an undeclared topping, the listing is immediately FLAGGED for audit.', 'Immediate safety response', 'bg-amber-100 text-amber-700']].map(([n, t, d, f, c]) => (
+                    <div key={n} className="rounded-2xl border border-stone-200 bg-white p-5">
+                      <div className="flex items-center gap-3"><span className={`flex h-8 w-8 items-center justify-center rounded-lg text-sm font-bold ${c}`}>{n}</span><h3 className="font-bold">{t}</h3></div>
+                      <p className="mt-3 text-sm text-stone-600">{d}</p>
+                      <p className={`mt-4 border-t border-stone-100 pt-3 text-xs font-bold ${c.split(' ')[1]}`}>{f}</p>
+                    </div>))}
+                </div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {page === 'browse' && (
+          <section className="mx-auto max-w-7xl px-6 py-10">
+            <div className="flex items-start justify-between">
+              <div><h1 className="text-3xl font-bold">SSU Bulan Meal Directory</h1><p className="mt-1 text-sm text-stone-500">Displaying only currently verified meals audited by SSU Bulan Campus verifiers.</p></div>
+              <button className={outline} onClick={() => { setQ(''); setDiets([]); setMaxPrice(0); setSort('recent') }}>Reset All Filters</button>
+            </div>
+            <div className="mt-6 space-y-4 rounded-2xl border border-stone-200 bg-white p-5">
+              <div className="flex flex-col gap-3 md:flex-row">
+                <input className={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by meal name, canteen stall, or ingredients..." />
+                <select className={`${input} md:w-80`} value={sort} onChange={(e) => setSort(e.target.value)}>
+                  <option value="recent">Sort: Recently Verified</option><option value="asc">Price: Low to High</option><option value="desc">Price: High to Low</option><option value="chosen">Most Chosen</option><option value="az">A-Z</option>
+                </select>
+              </div>
+              <div>
+                <p className="mb-2 text-[10px] font-bold tracking-wide text-stone-500">DIETARY RESTRICTIONS (MULTI-SELECT)</p>
+                <div className="flex flex-wrap gap-2">{DIETS.map((d) => {
+                  const on = diets.includes(d)
+                  return <button key={d} onClick={() => setDiets(on ? diets.filter((x) => x !== d) : [...diets, d])} className={`rounded-xl border px-3.5 py-1.5 text-xs font-semibold ${on ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-200 bg-stone-50 text-stone-700'}`}>{d}</button>
+                })}</div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 border-t border-stone-100 pt-4">
+                <span className="text-[10px] font-bold tracking-wide text-stone-500">MAX PRICE:</span>
+                {[[0, 'Any'], [35, '<= ₱35'], [50, '<= ₱50'], [75, '<= ₱75'], [100, '<= ₱100']].map(([v, l]) => (
+                  <button key={v} onClick={() => setMaxPrice(+v)} className={`rounded-lg border px-3 py-1 text-xs font-semibold ${maxPrice === v ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-200 text-stone-600'}`}>{l}</button>))}
+                <span className="ml-auto text-xs font-medium text-stone-500">Showing {filtered.length} of {verified.length} verified dishes</span>
+              </div>
+            </div>
+            {filtered.length === 0
+              ? <p className="mt-10 rounded-2xl border border-dashed border-stone-300 p-12 text-center text-stone-500">No verified meals match these filters.</p>
+              : <div className="mt-6 grid gap-6 md:grid-cols-2 lg:grid-cols-3">{filtered.map((m) => <MealCard key={m.id} m={m} />)}</div>}
+            <div className="mt-8 flex items-center justify-center gap-4 text-sm text-stone-600">
+              <button disabled className={`${outline} opacity-50`}>Previous</button><span className="font-medium">Page 1 of 1</span><button disabled className={`${outline} opacity-50`}>Next</button>
+            </div>
+          </section>
+        )}
+
+        {page === 'about' && (
+          <section className="mx-auto max-w-3xl px-6 py-12">
+            <Chip>Sorsogon State University • Bulan Campus</Chip>
+            <h1 className="mt-4 text-4xl font-bold">About the Campus Meal Guide</h1>
+            <p className="mt-4 text-stone-600">An initiative from the College of Information and Communications Technology (CICT) to provide students with transparent, verified meal data across campus dining stalls.</p>
+            <div className="mt-8 space-y-4">
+              {[['1. The Problem We Address', 'Field findings compiled by Team DOY revealed that SorsU Bulan students struggle to find food that is affordable, filling, and safe for dietary restrictions due to missing ingredient lists and allergen notices.'],
+                ['2. Purpose & Strict MVP Scope', 'Zero student account creation needed • Filter by verified dietary classifications & Philippine Peso budget • Anonymous "I Chose This" intent tracking • Free community safety reporting.'],
+                ['3. How Meal Information is Collected & Verified', 'Authorized student verifiers interview cooks on campus and inspect: (1) Vendor identity, (2) Complete ingredient inventory, (3) Allergen audit, and (4) Verifier notes & timestamp.'],
+                ['4. Meaning of the Verification Badge & Medical Disclaimer', 'Verification confirms ingredients were audited on campus at the listed date. It is NOT a medical certification and cannot guarantee against accidental cross-contact in shared kitchens.'],
+                ['5. Student Reporting & Flagging Policy', 'Reports generate a tracked reference code (RPT-2026-XXXX). Verified allergen or safety alerts transition the meal to FLAGGED, pulling it from the public directory immediately.']].map(([h, p], i) => (
+                <div key={h} className={`rounded-2xl border p-6 ${i === 3 ? 'border-amber-200 bg-amber-50' : 'border-stone-200 bg-white'}`}>
+                  <h2 className="font-bold">{h}</h2><p className="mt-2 text-sm text-stone-700">{p}</p>
+                </div>))}
+            </div>
+          </section>
+        )}
+
+        {page === 'admin' && admin && (
+          <section className="mx-auto max-w-7xl px-6 py-8">
+            <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-stone-900 p-6 text-white">
+              <div><h1 className="text-2xl font-bold">Administrator & Verifier Portal</h1><p className="text-sm text-stone-400">Sorsogon State University Bulan Campus Food Security & Audit System</p></div>
+              <div className="flex items-center gap-3 rounded-2xl border border-stone-700 bg-stone-800 px-4 py-2.5">
+                <div><p className="text-[9px] font-bold text-emerald-400">AUTHORIZED VERIFIER</p><p className="text-xs text-stone-200">{EMAIL}</p></div>
+                <button onClick={() => { setAdmin(false); go('home') }} className="rounded-lg bg-stone-700 px-3 py-1.5 text-xs font-bold text-rose-300">Log out</button>
+              </div>
+            </div>
+            <p className="mt-4 rounded-xl border border-stone-200 bg-stone-100 px-4 py-2.5 text-xs font-medium text-stone-600">Server-side Allowlist Enforced: {ALLOW.join('  •  ')}</p>
+            <div className="mt-5 flex gap-1 border-b-2 border-stone-200">
+              {([['overview', 'Dashboard Overview'], ['meals', `Meal Listings (${meals.length})`], ['reports', `Student Reports (${reports.filter((r) => r.status === 'PENDING' || r.status === 'UNDER_REVIEW').length})`], ['audit', 'Administrative Audit Trail']] as [Tab, string][]).map(([t, l]) => (
+                <button key={t} onClick={() => setTab(t)} className={`rounded-t-md px-4 py-2.5 text-sm font-semibold ${tab === t ? 'bg-emerald-50 text-emerald-700' : 'text-stone-600'}`}>{l}</button>))}
+            </div>
+            <AdminTabs />
+          </section>
+        )}
+      </main>
+
+      <footer className="mt-16 bg-stone-900 px-6 py-12 text-stone-400">
+        <div className="mx-auto grid max-w-7xl gap-10 md:grid-cols-[1.5fr_1fr_1fr]">
+          <div>
+            <div className="flex items-center gap-3"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500 text-[10px] font-bold text-stone-950">CMG</span><span className="text-[17px] font-bold text-white">Campus Meal Guide</span></div>
+            <p className="mt-4 max-w-md text-xs">A student-focused verified food directory developed for Sorsogon State University — Bulan Campus. Helping students discover affordable, nutritious meals suited to their dietary restrictions and allergies.</p>
+            <p className="mt-4 text-[11px]">College of Information and Communications Technology, Bulan Campus, Sorsogon</p>
+          </div>
+          <div className="flex flex-col items-start gap-2 text-sm">
+            <p className="text-[11px] font-bold tracking-wide text-stone-100">STUDENT DIRECTORY</p>
+            <button onClick={() => go('home')} className="hover:text-white">Home Overview</button>
+            <button onClick={() => go('browse')} className="hover:text-white">Browse Verified Meals</button>
+            <button onClick={() => go('about')} className="hover:text-white">Verification Methodology</button>
+            <button onClick={() => (admin ? go('admin') : setLogin(true))} className={admin ? 'text-emerald-400' : 'text-stone-500 hover:text-white'}>{admin ? 'Administrator Portal' : 'Verifier Sign In'}</button>
+          </div>
+          <div>
+            <p className="text-[11px] font-bold tracking-wide text-stone-100">TRUST & SAFETY</p>
+            <div className="mt-3 rounded-xl border border-stone-700 bg-stone-800 p-4"><p className="text-xs font-bold text-emerald-400">Verified Status Standard</p><p className="mt-1 text-[11px]">Listings are verified in-person with campus food vendors. Only verified meals appear in the public directory.</p></div>
+          </div>
+        </div>
+        <div className="mx-auto mt-10 flex max-w-7xl flex-wrap justify-between gap-3 border-t border-stone-800 pt-6 text-[11px]">
+          <p className="max-w-3xl">Notice: Verification confirms that authorized team members checked vendor ingredients at the time of review. It does not guarantee absolute absence of cross-contact.</p>
+          <p>© 2026 Team DOY • SSU Bulan Campus</p>
+        </div>
+      </footer>
+
+      {detail && <DetailModal m={live(detail)} />}
+      {reportFor && <ReportModal m={reportFor} />}
+      {reportDone && (
+        <Modal title="Report Submitted" onClose={() => setReportDone(null)}>
+          <div className="text-center">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-xl text-emerald-600">✓</div>
+            <h3 className="mt-4 text-lg font-bold">Report Submitted Successfully</h3>
+            <p className="mt-2 text-sm text-stone-600">Thank you for keeping SorsU Bulan Campus meals accurate and safe. Our student verification team will inspect this listing with the food stall vendor.</p>
+            <p className="mx-auto mt-4 w-fit rounded-xl border border-stone-200 bg-stone-100 px-5 py-2.5 text-sm font-bold text-emerald-700">Report Reference: {reportDone}</p>
+            <button onClick={() => setReportDone(null)} className={`${btn} mt-6 w-full bg-stone-900 py-3 text-white`}>Done</button>
+          </div>
+        </Modal>)}
+      {login && <LoginModal />}
+      {editing && <MealForm />}
+      {reviewing && <ReviewModal r={reviewing} />}
+    </div>
+  )
+
+  function DetailModal({ m }: { m: Meal }) {
+    return (
+      <Modal title={m.name} onClose={() => setDetail(null)} wide>
+        <div className="space-y-5">
+          <div className="flex items-center justify-between rounded-xl p-4" style={{ background: m.tint }}>
+            <div><Chip>VERIFIED ON {m.date.toUpperCase()}</Chip><p className="mt-2 text-xs font-medium text-stone-700">{m.vendor} • {m.location}</p></div>
+            <span className="rounded-xl bg-white px-3 py-1.5 text-lg font-bold">{peso(m.price)}</span>
+          </div>
+          <p className="rounded-lg border border-stone-200 bg-stone-100 px-3 py-2 text-[11px] font-medium text-stone-600">Demonstration Record: SSU Bulan Campus Validation Model</p>
+          <div><h4 className="text-[11px] font-bold tracking-wide text-stone-500">MEAL DESCRIPTION</h4><p className="mt-1 text-sm text-stone-700">{m.desc}</p></div>
+          <div><h4 className="text-[11px] font-bold tracking-wide text-stone-500">VERIFIED DIETARY SUITABILITY</h4><div className="mt-2 flex flex-wrap gap-1.5">{m.dietary.map((d) => <Chip key={d}>{d}</Chip>)}</div></div>
+          <div><h4 className="text-[11px] font-bold tracking-wide text-stone-500">COMPLETE INGREDIENTS LIST</h4>
+            <div className="mt-2 grid grid-cols-2 gap-2">{m.ingredients.map((i) => <span key={i} className="rounded-lg border border-stone-200 bg-stone-50 px-3 py-1.5 text-xs font-medium">• {i}</span>)}</div></div>
+          <div><h4 className="text-[11px] font-bold tracking-wide text-stone-500">DECLARED ALLERGENS</h4>
+            {m.allergens.length === 0
+              ? <p className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs font-medium text-emerald-700">Zero major priority allergens declared by the vendor during verification.</p>
+              : <div className="mt-2 flex gap-1.5">{m.allergens.map((a) => <Chip key={a} tone="amber">{a}</Chip>)}</div>}</div>
+          <div className="rounded-2xl border border-stone-200 bg-stone-50 p-4 text-xs text-stone-600">
+            <div className="flex justify-between"><b className="text-stone-700">Audit & Verification Record</b><span>{m.date}</span></div>
+            <p className="mt-1 font-medium">Reviewed By: {m.verifier}</p><p className="mt-2">"{m.audit}"</p><p className="mt-2 font-bold text-stone-700">Safety Notice: {m.safety}</p>
+          </div>
+          <p className="rounded-xl border border-stone-200 bg-stone-100 p-3 text-[10px] text-stone-500">Disclaimer: Verification confirms an authorized verifier reviewed the recipe on campus. It does not eliminate all risk of kitchen cross-contact.</p>
+          <div className="flex items-center justify-between border-t border-stone-200 pt-4">
+            <button onClick={() => choose(m)} className={`${btn} ${chosen.has(m.id) ? 'bg-emerald-100 text-emerald-700' : 'bg-emerald-600 text-white'}`}>{chosen.has(m.id) ? 'Chosen' : 'I Chose This Meal'} ({m.choices})</button>
+            <span className="text-[11px] text-stone-500">Anonymous choice signal</span>
+            <button onClick={() => { setDetail(null); setReportFor(m) }} className={`${btn} border border-rose-200 bg-white text-rose-700`}>Report Incorrect Info</button>
+          </div>
+        </div>
+      </Modal>
+    )
+  }
+
+  function ReportModal({ m }: { m: Meal }) {
+    const [cat, setCat] = useState(CATEGORIES[0]); const [desc, setDesc] = useState(''); const [contact, setContact] = useState('')
+    const submit = () => {
+      if (!desc.trim()) return
+      const ref = `RPT-2026-${String(4000 + Math.floor(Math.random() * 999))}`
+      setReports((r) => [{ ref, mealId: m.id, category: cat, desc, date: new Date().toLocaleDateString(), status: 'PENDING' }, ...r])
+      setReportFor(null); setReportDone(ref)
+    }
+    return (
+      <Modal title="Report Inaccurate Information" onClose={() => setReportFor(null)}>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5"><p className="text-[10px] text-stone-500">Meal Listing:</p><p className="text-sm font-bold">{m.name}</p><p className="text-xs text-stone-600">{m.vendor} • {m.location}</p></div>
+          <div><label className={label}>Report Category *</label><select className={input} value={cat} onChange={(e) => setCat(e.target.value)}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></div>
+          <div><label className={label}>Description of the issue * <span className="float-right font-normal text-stone-400">{desc.length}/1000</span></label>
+            <textarea className={`${input} h-28`} maxLength={1000} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="e.g., The vendor added unlisted oyster sauce or changed the price from ₱35 to ₱40 today..." /></div>
+          <div><label className={label}>Optional contact info</label><input className={input} value={contact} onChange={(e) => setContact(e.target.value)} placeholder="Student email or mobile (only if follow-up is needed)" /><p className="mt-1 text-[10px] text-stone-400">Contact details are private and never shown publicly.</p></div>
+          <div className="flex justify-end gap-2"><button className={outline} onClick={() => setReportFor(null)}>Cancel</button><button disabled={!desc.trim()} onClick={submit} className={`${btn} bg-rose-600 text-white disabled:opacity-50`}>Submit Report</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  function LoginModal() {
+    const [email, setEmail] = useState(''); const [pw, setPw] = useState(''); const [err, setErr] = useState('')
+    const submit = () => {
+      if (!ALLOW.includes(email.trim().toLowerCase())) return setErr('This email is not on the verifier allowlist.')
+      if (pw !== 'verifier2026') return setErr('Incorrect passkey.')
+      setAdmin(true); setLogin(false); setTab('overview'); go('admin')
+    }
+    return (
+      <Modal title="SSU Verifier Sign In" onClose={() => setLogin(false)}>
+        <div className="space-y-4">
+          <p className="text-xs text-stone-600">Administrative functions and listing verifications are restricted to authorized SorsU Bulan Campus team members on the server allowlist.</p>
+          <div><label className={label}>Verifier Email Address</label><input className={input} value={email} onChange={(e) => setEmail(e.target.value)} /></div>
+          <div><label className={label}>Verifier Password / Passkey</label><input type="password" className={input} value={pw} onChange={(e) => setPw(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && submit()} /></div>
+          <button onClick={() => { setEmail(EMAIL); setPw('verifier2026') }} className="rounded-lg border border-stone-200 bg-stone-100 px-3 py-1.5 text-xs font-semibold text-emerald-700">Demo: {EMAIL}</button>
+          {err && <p className="text-xs font-medium text-rose-600">{err}</p>}
+          <div className="flex gap-2"><button className={outline} onClick={() => setLogin(false)}>Cancel</button><button className={`${primary} flex-1`} onClick={submit}>Sign In & Unlock Admin Portal</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  function MealForm() {
+    const e = editing === 'new' ? null : (editing as Meal)
+    const [name, setName] = useState(e?.name ?? ''); const [vendor, setVendor] = useState(e?.vendor ?? '')
+    const [price, setPrice] = useState(String(e?.price ?? '')); const [ings, setIngs] = useState<string[]>(e?.ingredients ?? [])
+    const [ing, setIng] = useState(''); const [dt, setDt] = useState<string[]>(e?.dietary ?? [])
+    const [al, setAl] = useState<string[]>(e?.allergens ?? []); const [notes, setNotes] = useState(e?.audit ?? '')
+    const tog = (l: string[], s: (v: string[]) => void, v: string) => s(l.includes(v) ? l.filter((x) => x !== v) : [...l, v])
+    const ok = name.trim() && vendor.trim() && +price > 0 && ings.length > 0
+    const save = () => {
+      if (!ok) return
+      if (e) { setMeals((ms) => ms.map((m) => (m.id === e.id ? { ...m, name, vendor, price: +price, ingredients: ings, dietary: dt, allergens: al, audit: notes } : m))); log('EDIT_MEAL', `MEAL (${e.id})`, '{"edited":true}') }
+      else { const id = `meal-${meals.length + 1}`; setMeals((ms) => [...ms, { id, name, vendor, location: 'Bulan Campus', price: +price, date: 'Not Verified', desc: '', dietary: dt, allergens: al, choices: 0, tint: '#eee', ingredients: ings, audit: notes, safety: '', verifier: '', status: 'DRAFT' }]); log('CREATE_MEAL', `MEAL (${id})`, '{"status":"DRAFT"}') }
+      setEditing(null)
+    }
+    return (
+      <Modal title={e ? 'Edit Campus Meal Listing' : 'Add New Campus Meal Listing'} onClose={() => setEditing(null)} wide>
+        <div className="space-y-4">
+          <div><label className={label}>Meal name *</label><input className={input} value={name} onChange={(x) => setName(x.target.value)} /></div>
+          <div className="grid grid-cols-3 gap-3"><div className="col-span-2"><label className={label}>Campus stall / vendor *</label><input className={input} value={vendor} onChange={(x) => setVendor(x.target.value)} /></div>
+            <div><label className={label}>Price (PHP) *</label><input type="number" className={input} value={price} onChange={(x) => setPrice(x.target.value)} /></div></div>
+          <div><label className={label}>Verified ingredients *</label>
+            <div className="flex gap-2"><input className={input} value={ing} placeholder="Add ingredient, press Enter" onChange={(x) => setIng(x.target.value)} onKeyDown={(x) => { if (x.key === 'Enter' && ing.trim()) { setIngs([...ings, ing.trim()]); setIng('') } }} /></div>
+            <div className="mt-2 flex flex-wrap gap-1.5">{ings.map((i) => <button key={i} onClick={() => setIngs(ings.filter((x) => x !== i))} className="rounded-lg border border-stone-200 bg-stone-100 px-2.5 py-1 text-xs font-medium">{i} ×</button>)}</div></div>
+          <div><label className={label}>Dietary classifications</label><div className="flex flex-wrap gap-2">{DIETS.map((d) => <button key={d} onClick={() => tog(dt, setDt, d)} className={`rounded-lg border px-3 py-1.5 text-xs font-semibold ${dt.includes(d) ? 'border-emerald-600 bg-emerald-600 text-white' : 'border-stone-200 bg-stone-50'}`}>{d}</button>)}</div></div>
+          <div><label className={label}>Declared allergens (8 checkboxes)</label><div className="grid grid-cols-4 gap-2">{ALLERGENS.map((a) => <label key={a} className="flex items-center gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] font-semibold text-amber-800"><input type="checkbox" checked={al.includes(a)} onChange={() => tog(al, setAl, a)} />{a}</label>)}</div></div>
+          <div><label className={label}>Verification & safety notes</label><textarea className={`${input} h-24`} value={notes} onChange={(x) => setNotes(x.target.value)} /></div>
+          <p className="text-xs font-medium text-stone-500">Note: New listings start strictly in DRAFT state until verified.</p>
+          <div className="flex justify-end gap-2"><button className={outline} onClick={() => setEditing(null)}>Cancel</button><button disabled={!ok} onClick={save} className={`${primary} disabled:opacity-50`}>{e ? 'Save Changes' : 'Save Draft Meal'}</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  function ReviewModal({ r }: { r: Report }) {
+    const m = meals.find((x) => x.id === r.mealId)
+    const [st, setSt] = useState<Report['status']>(r.status); const [notes, setNotes] = useState(r.notes ?? ''); const [flag, setFlag] = useState(false)
+    const save = () => {
+      setReports((rs) => rs.map((x) => (x.ref === r.ref ? { ...x, status: st, notes } : x)))
+      log(st === 'RESOLVED' ? 'RESOLVE_REPORT' : 'UPDATE_REPORT', `REPORT (${r.ref})`, JSON.stringify({ status: st }))
+      if (flag && m) { setMeals((ms) => ms.map((x) => (x.id === m.id ? { ...x, status: 'FLAGGED' } : x))); log('FLAG_MEAL', `MEAL (${m.id})`, JSON.stringify({ status: 'FLAGGED', reason: r.ref })) }
+      setReviewing(null)
+    }
+    return (
+      <Modal title="Review Student Report" onClose={() => setReviewing(null)}>
+        <div className="space-y-4">
+          <p className="text-xs text-stone-500"><Chip tone="stone">{r.ref}</Chip> Target: {m?.name} ({m?.vendor})</p>
+          <div className="rounded-xl border border-stone-200 bg-stone-50 p-3.5 text-xs"><p className="font-bold text-stone-700">Category: {r.category}</p><p className="mt-2 font-medium">"{r.desc}"</p></div>
+          <div><label className={label}>Report status</label><select className={input} value={st} onChange={(e) => setSt(e.target.value as Report['status'])}>{['PENDING', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'].map((s) => <option key={s}>{s}</option>)}</select></div>
+          <div><label className={label}>Administrative resolution notes</label><textarea className={`${input} h-24`} value={notes} onChange={(e) => setNotes(e.target.value)} /></div>
+          <label className="block rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-amber-900"><span className="flex items-center gap-2 text-sm font-bold"><input type="checkbox" checked={flag} onChange={(e) => setFlag(e.target.checked)} />Immediately flag this meal listing</span><span className="mt-1 block text-xs text-amber-800">Automatically sets status to FLAGGED, taking it offline from the public directory while under investigation.</span></label>
+          <div className="flex justify-end gap-2"><button className={outline} onClick={() => setReviewing(null)}>Cancel</button><button className={`${btn} bg-stone-900 text-white`} onClick={save}>Update Report</button></div>
+        </div>
+      </Modal>
+    )
+  }
+
+  function AdminTabs() {
+    const [sf, setSf] = useState('ALL'); const [mf, setMf] = useState(''); const [rf, setRf] = useState('ALL')
+    const count = (s: string) => meals.filter((m) => m.status === s).length
+    const pending = reports.filter((r) => r.status === 'PENDING').length
+    const total = meals.reduce((a, m) => a + m.choices, 0)
+    const kpis: [string, number, string][] = [['TOTAL LISTINGS', meals.length, 'bg-white border-stone-200 text-stone-900'], ['VERIFIED', count('VERIFIED'), 'bg-emerald-50 border-emerald-200 text-emerald-700'], ['DRAFTS', count('DRAFT'), 'bg-stone-50 border-stone-200 text-stone-700'], ['FLAGGED', count('FLAGGED'), 'bg-rose-50 border-rose-200 text-rose-700'], ['ARCHIVED', count('ARCHIVED'), 'bg-amber-50 border-amber-200 text-amber-700'], ['PENDING REPORTS', pending, 'bg-rose-100 border-rose-300 text-rose-900'], ['TOTAL CHOICES', total, 'bg-teal-50 border-teal-100 text-teal-700']]
+    const setStatus = (m: Meal, s: Meal['status']) => {
+      setMeals((ms) => ms.map((x) => (x.id === m.id ? { ...x, status: s, date: s === 'VERIFIED' && x.date === 'Not Verified' ? 'October 28, 2026' : x.date } : x)))
+      log(s === 'VERIFIED' ? 'VERIFY_MEAL' : 'FLAG_MEAL', `MEAL (${m.id})`, JSON.stringify({ status: s }))
+    }
+    const th = 'px-5 py-3 text-left text-[10px] font-bold tracking-wide text-stone-500'
+    const stTone = (s: string) => (s === 'VERIFIED' || s === 'RESOLVED' ? 'emerald' : s === 'DRAFT' || s === 'DISMISSED' ? 'stone' : s === 'UNDER_REVIEW' ? 'amber' : 'rose') as 'emerald'
+    if (tab === 'overview') {
+      const dist = DIETS.map((d) => [d, verified.filter((m) => m.dietary.includes(d)).length] as [string, number]).sort((a, b) => b[1] - a[1])
+      const top = [...verified].sort((a, b) => b.choices - a.choices).slice(0, 5)
+      const colors = ['bg-emerald-600', 'bg-teal-700', 'bg-sky-600', 'bg-indigo-500', 'bg-amber-600', 'bg-emerald-500']
+      return (
+        <div className="mt-6 space-y-5">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4 lg:grid-cols-7">{kpis.map(([l, v, c]) => <div key={l} className={`rounded-2xl border p-4 ${c}`}><p className="text-[10px] font-bold">{l}</p><p className="mt-1 text-3xl font-bold">{v}</p></div>)}</div>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <div className="rounded-3xl border border-stone-200 bg-white p-6"><h3 className="text-sm font-bold">Dietary Classification Distribution</h3><p className="text-xs text-stone-500">Number of verified meals meeting each strict dietary restriction</p>
+              <div className="mt-6 flex h-52 items-end gap-3">{dist.map(([d, n], i) => <div key={d} className="flex flex-1 flex-col items-center gap-1"><span className="text-xs font-bold">{n}</span><div className={`w-full rounded-md ${colors[i]}`} style={{ height: `${(n / Math.max(...dist.map((x) => x[1]), 1)) * 150}px` }} /><span className="text-[10px] font-medium text-stone-600">{d}</span></div>)}</div></div>
+            <div className="rounded-3xl border border-stone-200 bg-white p-6"><h3 className="text-sm font-bold">Top Student Meal Choices ("I Chose This" Intent)</h3><p className="text-xs text-stone-500">Total student taps recorded per verified meal</p>
+              <div className="mt-6 space-y-3">{top.map((m) => <div key={m.id} className="flex items-center gap-3 text-xs"><span className="w-40 truncate font-medium text-stone-700">{m.name.split(' (')[0]}</span><div className="h-6 rounded-md bg-sky-600" style={{ width: `${(m.choices / top[0].choices) * 60}%` }} /><b>{m.choices}</b></div>)}</div></div>
+          </div>
+          <div className="flex items-center justify-between rounded-2xl border border-stone-200 bg-stone-50 px-5 py-3 text-xs font-medium text-stone-600"><span>Database state: SQLite (WAL mode enabled) + Supabase Sync • Seed data clearly marked as demonstration records.</span>
+            <button className={`${outline} py-1.5 text-xs`} onClick={() => { setMeals(SEED); setReports(SEED_REPORTS); setAudit(SEED_AUDIT) }}>Reload Seed Demonstration Data</button></div>
+        </div>
+      )
+    }
+    if (tab === 'meals') {
+      const rows = meals.filter((m) => (sf === 'ALL' || m.status === sf) && (!mf || (m.name + m.vendor).toLowerCase().includes(mf.toLowerCase())))
+      return (
+        <div className="mt-6">
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {['ALL', 'VERIFIED', 'DRAFT', 'FLAGGED', 'ARCHIVED'].map((s) => <button key={s} onClick={() => setSf(s)} className={`rounded-xl border px-4 py-1.5 text-xs font-bold ${sf === s ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-200 bg-white text-stone-600'}`}>{s}</button>)}
+            <input className={`${input} ml-auto w-52 py-1.5`} placeholder="Filter table..." value={mf} onChange={(e) => setMf(e.target.value)} />
+            <button className={primary} onClick={() => setEditing('new')}>+ Add Listing</button>
+          </div>
+          <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white"><table className="w-full text-sm"><thead className="border-b border-stone-200 bg-stone-50"><tr>{['MEAL NAME', 'STALL / VENDOR', 'PRICE', 'DIETARY', 'STATUS', 'VERIFICATION', 'ACTIONS'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((m) => <tr key={m.id} className="border-b border-stone-100">
+              <td className="px-5 py-4 text-xs font-bold">{m.name}</td><td className="px-5 py-4 text-xs"><p className="font-medium">{m.vendor}</p><p className="text-[10px] text-stone-400">Bulan Campus</p></td>
+              <td className="px-5 py-4 text-xs font-bold">{peso(m.price)}</td><td className="px-5 py-4"><Chip>{m.dietary.slice(0, 2).join(', ')}</Chip></td>
+              <td className="px-5 py-4"><Chip tone={stTone(m.status)}>{m.status}</Chip></td><td className="px-5 py-4 text-xs text-stone-500">{m.date}</td>
+              <td className="px-5 py-4"><div className="flex gap-2"><button onClick={() => setEditing(m)} className={`${outline} px-3 py-1 text-xs text-emerald-700`}>Edit</button>
+                {m.status === 'VERIFIED' ? <button onClick={() => setStatus(m, 'FLAGGED')} className={`${btn} bg-rose-50 px-3 py-1 text-xs text-rose-700`}>Flag</button> : <button onClick={() => setStatus(m, 'VERIFIED')} className={`${primary} px-3 py-1 text-xs`}>Verify</button>}</div></td></tr>)}</tbody></table></div>
+        </div>
+      )
+    }
+    if (tab === 'reports') {
+      const rows = reports.filter((r) => rf === 'ALL' || r.status === rf)
+      return (
+        <div className="mt-6">
+          <div className="mb-4 flex flex-wrap gap-2">{['ALL', 'PENDING', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED'].map((s) => <button key={s} onClick={() => setRf(s)} className={`rounded-xl border px-4 py-1.5 text-xs font-bold ${rf === s ? 'border-stone-900 bg-stone-900 text-white' : 'border-stone-200 bg-white text-stone-600'}`}>{s}</button>)}</div>
+          <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white"><table className="w-full text-sm"><thead className="border-b border-stone-200 bg-stone-50"><tr>{['REF CODE', 'MEAL / VENDOR', 'CATEGORY', 'REPORT DESCRIPTION', 'DATE', 'STATUS', 'ACTION'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+            <tbody>{rows.map((r) => <tr key={r.ref} className="border-b border-stone-100">
+              <td className="px-5 py-4 text-xs font-bold">{r.ref}</td><td className="px-5 py-4 text-xs font-bold">{meals.find((m) => m.id === r.mealId)?.name.split(' (')[0]}</td><td className="px-5 py-4 text-xs font-medium">{r.category}</td>
+              <td className="max-w-xs px-5 py-4 text-xs text-stone-600">{r.desc}</td><td className="px-5 py-4 text-xs text-stone-500">{r.date}</td><td className="px-5 py-4"><Chip tone={stTone(r.status)}>{r.status}</Chip></td>
+              <td className="px-5 py-4"><button onClick={() => setReviewing(r)} className={`${btn} bg-stone-900 px-3 py-1.5 text-xs text-white`}>Review & Action</button></td></tr>)}
+              {rows.length === 0 && <tr><td colSpan={7} className="p-8 text-center text-xs text-stone-500">No reports in this state.</td></tr>}</tbody></table></div>
+        </div>
+      )
+    }
+    return (
+      <div className="mt-6"><h3 className="mb-3 text-[15px] font-bold">Administrative Audit Log (Immutable Record)</h3>
+        <div className="overflow-x-auto rounded-2xl border border-stone-200 bg-white"><table className="w-full text-sm"><thead className="border-b border-stone-200 bg-stone-50"><tr>{['TIMESTAMP', 'ADMINISTRATOR', 'ACTION', 'TARGET ENTITY', 'CHANGE DETAILS'].map((h) => <th key={h} className={th}>{h}</th>)}</tr></thead>
+          <tbody>{audit.map((l, i) => <tr key={i} className="border-b border-stone-100"><td className="px-5 py-4 text-[11px] text-stone-500">{l[0]}</td><td className="px-5 py-4 text-[11px] font-bold">{l[1]}</td><td className="px-5 py-4"><Chip tone="stone">{l[2]}</Chip></td><td className="px-5 py-4 text-[11px] text-stone-600">{l[3]}</td><td className="px-5 py-4 font-mono text-[11px] text-stone-600">{l[4]}</td></tr>)}</tbody></table></div></div>
+    )
+  }
+}

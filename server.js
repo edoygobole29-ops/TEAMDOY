@@ -11,7 +11,10 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
-  const PORT = process.env.PORT || 3000;
+  const PORT = Number(
+    process.env.DEFAULT_APP_PORT ||
+      (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT ? process.env.PORT : 3000)
+  );
 
   // Initialize DB & Seed Data
   try {

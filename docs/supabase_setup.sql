@@ -1,7 +1,6 @@
 -- ==============================================================================
 -- SUPABASE POSTGRESQL HOSTING SETUP & ROW LEVEL SECURITY (RLS) POLICIES
 -- Campus Meal Guide — Sorsogon State University Bulan Campus
--- Architecture Reference: Deployment Diagram (Render + Supabase + Google Identity)
 -- ==============================================================================
 
 -- 1. Create Enums
@@ -23,6 +22,7 @@ CREATE TABLE IF NOT EXISTS public.admins (
     google_subject_id TEXT UNIQUE,
     email TEXT UNIQUE NOT NULL,
     display_name TEXT NOT NULL,
+    password_hash TEXT,
     role TEXT NOT NULL DEFAULT 'verifier',
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
     updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
@@ -146,31 +146,55 @@ ALTER TABLE public.vendors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.dietary_restrictions ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.allergens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_ingredients ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_allergens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_dietary_restrictions ENABLE ROW LEVEL SECURITY;
 
 -- 1. Public can only read VERIFIED meals
+DROP POLICY IF EXISTS "Public can view verified meals only" ON public.meals;
 CREATE POLICY "Public can view verified meals only" 
 ON public.meals FOR SELECT 
 USING (status = 'VERIFIED');
 
--- 2. Public can view vendors, dietary restrictions, and allergens
+-- 2. Public can view vendors, dietary restrictions, allergens, ingredients, and choice counts
+DROP POLICY IF EXISTS "Public can view vendors" ON public.vendors;
 CREATE POLICY "Public can view vendors" ON public.vendors FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view dietary restrictions" ON public.dietary_restrictions;
 CREATE POLICY "Public can view dietary restrictions" ON public.dietary_restrictions FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view allergens" ON public.allergens;
 CREATE POLICY "Public can view allergens" ON public.allergens FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view ingredients" ON public.ingredients;
+CREATE POLICY "Public can view ingredients" ON public.ingredients FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view meal ingredients" ON public.meal_ingredients;
 CREATE POLICY "Public can view meal ingredients" ON public.meal_ingredients FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view meal allergens" ON public.meal_allergens;
 CREATE POLICY "Public can view meal allergens" ON public.meal_allergens FOR SELECT USING (true);
+
+DROP POLICY IF EXISTS "Public can view meal dietary" ON public.meal_dietary_restrictions;
 CREATE POLICY "Public can view meal dietary" ON public.meal_dietary_restrictions FOR SELECT USING (true);
 
+DROP POLICY IF EXISTS "Public can view meal choices" ON public.meal_choices;
+CREATE POLICY "Public can view meal choices" ON public.meal_choices FOR SELECT USING (true);
+
 -- 3. Public can submit reports
+DROP POLICY IF EXISTS "Public can submit meal reports" ON public.meal_reports;
 CREATE POLICY "Public can submit meal reports" 
 ON public.meal_reports FOR INSERT 
 WITH CHECK (true);
 
 -- 4. Public can record meal choices
+DROP POLICY IF EXISTS "Public can record meal choices" ON public.meal_choices;
 CREATE POLICY "Public can record meal choices" 
 ON public.meal_choices FOR INSERT 
 WITH CHECK (true);
 
 -- 5. Service role / Authorized Admin full access
+DROP POLICY IF EXISTS "Admins have full access to meals" ON public.meals;
 CREATE POLICY "Admins have full access to meals" 
 ON public.meals FOR ALL 
 USING (auth.jwt() ->> 'email' IN ('edoygobole29@gmail.com', 'verifier.bulan@sorsu.edu.ph', 'admin@sorsu.edu.ph'))

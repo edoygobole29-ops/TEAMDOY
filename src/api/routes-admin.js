@@ -751,6 +751,37 @@ router.post('/meals/:id/reopen', (req, res) => {
 });
 
 /**
+ * DELETE /api/admin/meals/:id
+ * Permanently deletes a meal listing and logs the action
+ */
+router.delete('/meals/:id', (req, res) => {
+  try {
+    const admin = req.adminUser;
+    const { id } = req.params;
+
+    const meal = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
+    if (!meal) return res.status(404).json({ error: 'Meal not found.' });
+
+    db.prepare(`DELETE FROM meals WHERE id = ?`).run(id);
+
+    logAdminAction(admin.id, admin.email, 'DELETE_MEAL', 'MEAL', id, {
+      name: meal.name,
+      status: meal.status,
+      vendorId: meal.vendorId,
+    });
+
+    res.json({
+      success: true,
+      message: `Meal "${meal.name}" deleted.`,
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('Error deleting meal:', error);
+    res.status(500).json({ error: 'Failed to delete meal listing.' });
+  }
+});
+
+/**
  * GET /api/admin/reports
  */
 router.get('/reports', (req, res) => {
