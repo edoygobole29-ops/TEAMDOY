@@ -25,7 +25,6 @@ const DIETARY_CHART_COLORS = [
 export const AdminPage = ({
   adminEmail,
   setAdminEmail,
-  onLogout,
   onOpenMealDetail,
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
@@ -78,20 +77,24 @@ export const AdminPage = ({
     checkAuth();
   }, [adminEmail, setAdminEmail]);
 
-  useEffect(() => {
-    async function loadVendors() {
-      try {
-        const res = await fetch('/api/vendors');
-        if (res.ok) {
-          const list = await res.json();
-          setVendors(list);
-        }
-      } catch (err) {
-        console.error('Failed to load vendors:', err);
+  const fetchVendors = useCallback(async () => {
+    try {
+      const url = adminEmail ? '/api/admin/vendors' : '/api/vendors';
+      const res = await fetch(url, {
+        headers: adminEmail ? { Authorization: `Bearer ${adminEmail}` } : {},
+      });
+      if (res.ok) {
+        const list = await res.json();
+        setVendors(list);
       }
+    } catch (err) {
+      console.error('Failed to load vendors:', err);
     }
-    loadVendors();
-  }, []);
+  }, [adminEmail]);
+
+  useEffect(() => {
+    fetchVendors();
+  }, [fetchVendors]);
 
   const fetchDashboard = useCallback(async () => {
     if (!adminEmail) return;
@@ -172,22 +175,17 @@ export const AdminPage = ({
   useEffect(() => {
     if (!adminEmail) return;
     if (activeTab === 'overview') fetchDashboard();
-    if (activeTab === 'meals') fetchMeals();
+    if (activeTab === 'meals') {
+      fetchMeals();
+      fetchVendors();
+    }
     if (activeTab === 'reports') fetchReports();
     if (activeTab === 'audit') fetchAuditLogs();
-  }, [activeTab, adminEmail, fetchDashboard, fetchMeals, fetchReports, fetchAuditLogs]);
+  }, [activeTab, adminEmail, fetchDashboard, fetchMeals, fetchVendors, fetchReports, fetchAuditLogs]);
 
   const showBanner = (text, type = 'success') => {
     setBannerMessage({ text, type });
     setTimeout(() => setBannerMessage(null), 5000);
-  };
-
-  const handleLogout = () => {
-    if (onLogout) {
-      onLogout();
-    } else {
-      setAdminEmail(null);
-    }
   };
 
   // Open Verify Dialog
@@ -236,7 +234,7 @@ export const AdminPage = ({
     });
   };
 
-  // Open Delete Dialog
+  // Open Delete Meal Dialog
   const openDeleteDialog = (meal) => {
     setActionInput('');
     setActionDialog({
@@ -328,6 +326,7 @@ export const AdminPage = ({
       setActionDialog(null);
       fetchDashboard();
       fetchMeals();
+      fetchVendors();
       fetchReports();
       fetchAuditLogs();
     } catch (err) {
@@ -430,7 +429,7 @@ export const AdminPage = ({
       )}
 
       {/* Admin Auth Header */}
-      <div className="bg-[#047857] rounded-3xl p-6 text-white flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">
+      <div className="bg-[#047857] rounded-3xl p-6 text-white shadow-sm">
         <div className="space-y-1">
           <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
             Admin Dashboard
@@ -438,24 +437,6 @@ export const AdminPage = ({
           <p className="text-xs text-emerald-100/90">
             Sorsogon State University Bulan Campus Food Security &amp; Audit System
           </p>
-        </div>
-
-        <div className="flex items-center gap-3 bg-[#A7F3D0]/85 px-4 py-2.5 rounded-2xl border border-emerald-300/60 self-start md:self-auto">
-          <div className="text-left">
-            <div className="text-[10px] uppercase font-bold text-[#065F46] tracking-wider">
-              Authorized Verifier
-            </div>
-            <div className="text-xs font-semibold text-[#022c22]">
-              {adminEmail}
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-xs font-bold text-white transition shadow-2xs"
-          >
-            Log out
-          </button>
         </div>
       </div>
 
@@ -683,7 +664,7 @@ export const AdminPage = ({
           {/* Database State & Seed Reset Bar */}
           <div className="bg-white rounded-2xl p-4 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
             <div className="text-xs text-stone-600">
-              Database state: SQLite (WAL mode enabled) + Supabase Sync • Seed data clearly marked as demonstration records.
+              Database state: SQLite + Supabase Sync • Seed data clearly marked as demonstration records.
             </div>
             <button
               type="button"
@@ -1031,12 +1012,17 @@ export const AdminPage = ({
             setShowMealModal(false);
             setEditingMeal(null);
           }}
+          onVendorCreated={() => {
+            fetchVendors();
+            fetchAuditLogs();
+          }}
           onArchive={(meal) => openArchiveDialog(meal)}
           onSuccess={(saved) => {
             setShowMealModal(false);
             setEditingMeal(null);
             showBanner(`Meal "${saved.name}" saved successfully.`);
             fetchMeals();
+            fetchVendors();
             fetchDashboard();
           }}
         />

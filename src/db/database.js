@@ -10,7 +10,13 @@ const DB_PATH = path.join(DB_DIR, 'campus_meal_guide.db');
 
 function openDatabase() {
   const instance = new Database(DB_PATH);
-  instance.pragma('journal_mode = WAL');
+  instance.pragma('busy_timeout = 5000');
+  try {
+    instance.pragma('wal_checkpoint(TRUNCATE)');
+  } catch (_e) {
+    // Ignore if database was not previously in WAL mode
+  }
+  instance.pragma('journal_mode = DELETE');
   instance.pragma('foreign_keys = ON');
   return instance;
 }
@@ -21,7 +27,7 @@ try {
 } catch (err) {
   if (err?.code === 'SQLITE_CORRUPT' || err?.message?.includes('malformed')) {
     console.warn('Detected malformed SQLite database, recreating clean database...');
-    for (const suffix of ['', '-wal', '-shm']) {
+    for (const suffix of ['', '-wal', '-shm', '-journal']) {
       const target = DB_PATH + suffix;
       if (fs.existsSync(target)) {
         fs.unlinkSync(target);

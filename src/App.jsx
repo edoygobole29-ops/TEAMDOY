@@ -45,6 +45,12 @@ export default function App() {
     }
   };
 
+  const handleAdminLogout = () => {
+    handleUpdateAdminEmail(null);
+    setCurrentTab('home');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleNavigateToBrowse = (search = '', dietary = '') => {
     setBrowseInitialSearch(search);
     setBrowseInitialDietary(dietary);
@@ -105,6 +111,7 @@ export default function App() {
         isAdminLoggedIn={!!adminEmail}
         adminEmail={adminEmail}
         onOpenAdminLogin={() => setShowAdminLoginModal(true)}
+        onLogout={handleAdminLogout}
       />
 
       {/* Main Page Routing */}
@@ -133,11 +140,6 @@ export default function App() {
             <AdminPage
               adminEmail={adminEmail}
               setAdminEmail={handleUpdateAdminEmail}
-              onLogout={() => {
-                handleUpdateAdminEmail(null);
-                setCurrentTab('home');
-                window.scrollTo({ top: 0, behavior: 'smooth' });
-              }}
               onOpenMealDetail={(meal) => setSelectedMeal(meal)}
             />
           ) : (

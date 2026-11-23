@@ -28,6 +28,7 @@ export const AdminMealFormModal = ({
   onClose,
   onSuccess,
   onArchive,
+  onVendorCreated,
 }) => {
   const isEdit = !!meal;
 
@@ -60,6 +61,12 @@ export const AdminMealFormModal = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+
+  // Inline new campus stall creation
+  const [showNewStallForm, setShowNewStallForm] = useState(false);
+  const [newStallName, setNewStallName] = useState('');
+  const [newStallLocation, setNewStallLocation] = useState('');
+  const [creatingStall, setCreatingStall] = useState(false);
 
   useEffect(() => {
     if (!vendorId && vendors.length > 0) {
@@ -96,6 +103,47 @@ export const AdminMealFormModal = ({
     }
   };
 
+  const createNewStall = async () => {
+    const trimmedName = newStallName.trim();
+    if (!trimmedName) {
+      setError('Please enter a name for the new campus stall.');
+      return null;
+    }
+
+    setCreatingStall(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/admin/vendors', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: trimmedName,
+          location: newStallLocation.trim() || 'SSU Bulan Campus',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to add new campus stall.');
+      }
+      if (onVendorCreated) {
+        onVendorCreated(data);
+      }
+      setVendorId(data.id);
+      setNewStallName('');
+      setNewStallLocation('');
+      setShowNewStallForm(false);
+      return data;
+    } catch (err) {
+      setError(err.message || 'Could not create new campus stall.');
+      return null;
+    } finally {
+      setCreatingStall(false);
+    }
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
@@ -111,7 +159,14 @@ export const AdminMealFormModal = ({
       return;
     }
 
-    if (!vendorId) {
+    let resolvedVendorId = vendorId;
+    if (showNewStallForm && newStallName.trim()) {
+      const createdStall = await createNewStall();
+      if (!createdStall) return;
+      resolvedVendorId = createdStall.id;
+    }
+
+    if (!resolvedVendorId) {
       setError('Please select a campus stall/vendor.');
       return;
     }
@@ -137,7 +192,7 @@ export const AdminMealFormModal = ({
         name: name.trim(),
         description: description.trim(),
         price: priceNum,
-        vendorId,
+        vendorId: resolvedVendorId,
         imageUrl: imageUrl.trim() || undefined,
         safetyNotes: safetyNotes.trim() || undefined,
         verificationNotes: verificationNotes.trim() || undefined,
@@ -219,14 +274,26 @@ export const AdminMealFormModal = ({
           {/* Campus Stall / Vendor & Price */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-                Campus Stall / Vendor <span className="text-rose-500">*</span>
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700">
+                  Campus Stall / Vendor <span className="text-rose-500">*</span>
+                </label>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewStallForm((v) => !v);
+                    setError(null);
+                  }}
+                  className="text-[11px] font-bold text-[#059669] hover:text-[#047857] transition"
+                >
+                  {showNewStallForm ? 'Cancel New Stall' : '+ Add New Campus Stall'}
+                </button>
+              </div>
               <select
                 value={vendorId}
                 onChange={(e) => setVendorId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
-                required
+                required={!showNewStallForm}
               >
                 {vendors.map((v) => (
                   <option key={v.id} value={v.id}>
@@ -251,6 +318,51 @@ export const AdminMealFormModal = ({
               />
             </div>
           </div>
+
+          {showNewStallForm && (
+            <div className="p-3.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+              <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                Input New Campus Stall / Vendor
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <input
+                  type="text"
+                  value={newStallName}
+                  onChange={(e) => setNewStallName(e.target.value)}
+                  placeholder="Stall name (e.g., Biglang Liko)"
+                  className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                <input
+                  type="text"
+                  value={newStallLocation}
+                  onChange={(e) => setNewStallLocation(e.target.value)}
+                  placeholder="Campus location (optional)"
+                  className="w-full px-3 py-2 rounded-xl border border-emerald-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={createNewStall}
+                  disabled={creatingStall}
+                  className="px-3.5 py-1.5 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold transition disabled:opacity-50"
+                >
+                  {creatingStall ? 'Adding...' : 'Add & Select Stall'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowNewStallForm(false);
+                    setNewStallName('');
+                    setNewStallLocation('');
+                  }}
+                  className="px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Verified Ingredients */}
           <div>
@@ -357,7 +469,7 @@ export const AdminMealFormModal = ({
               value={verificationNotes}
               onChange={(e) => setVerificationNotes(e.target.value)}
               rows={3}
-              placeholder="e.g., Vendor recipe reviewed in-person at Bulan Campus Canteen Stall 1. Prepared in separate vegetable pot."
+              placeholder="e.g., Vendor recipe reviewed in-person at School Canteen / Biglang Liko. Prepared in separate vegetable pot."
               className="w-full p-3.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>

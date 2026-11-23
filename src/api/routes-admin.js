@@ -198,6 +198,184 @@ router.get('/dashboard', (_req, res) => {
 });
 
 /**
+ * GET /api/admin/vendors
+ * Lists all campus stalls/vendors with meal counts
+ */
+router.get('/vendors', (_req, res) => {
+  try {
+    const vendors = db
+      .prepare(
+        `SELECT v.*,
+                (SELECT COUNT(*) FROM meals m WHERE m.vendorId = v.id) as mealCount
+         FROM vendors v
+         ORDER BY v.name ASC`
+      )
+      .all();
+    res.json(vendors);
+  } catch (error) {
+    console.error('Error listing admin vendors:', error);
+    res.status(500).json({ error: 'Failed to fetch campus stalls.' });
+  }
+});
+
+/**
+ * POST /api/admin/vendors
+ * Creates a new campus stall/vendor
+ */
+router.post('/vendors', (req, res) => {
+  try {
+    const admin = req.adminUser;
+    const { name, location, description, contactPhone } = req.body;
+
+    if (!name || typeof name !== 'string' || name.trim().length === 0) {
+      return res.status(400).json({ error: 'Campus stall / vendor name is required.' });
+    }
+
+    const cleanName = name.trim();
+    const existing = db
+      .prepare(`SELECT id, name FROM vendors WHERE LOWER(name) = LOWER(?)`)
+      .get(cleanName);
+    if (existing) {
+      return res.status(409).json({ error: `Campus stall "${existing.name}" already exists.` });
+    }
+
+    const id = 'ven-' + Math.random().toString(36).substring(2, 9);
+    const now = new Date().toISOString();
+    const cleanLocation =
+      location && typeof location === 'string' && location.trim().length > 0
+        ? location.trim()
+        : 'SSU Bulan Campus';
+
+    db.prepare(
+      `INSERT INTO vendors (id, name, location, description, contactPhone, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(
+      id,
+      cleanName,
+      cleanLocation,
+      description ? String(description).trim() : '',
+      contactPhone ? String(contactPhone).trim() : '',
+      now,
+      now
+    );
+
+    logAdminAction(admin.id, admin.email, 'CREATE_VENDOR', 'VENDOR', id, {
+      name: cleanName,
+      location: cleanLocation,
+    });
+
+    const created = db
+      .prepare(`SELECT *, 0 as mealCount FROM vendors WHERE id = ?`)
+      .get(id);
+    res.status(201).json(created);
+  } catch (error) {
+    console.error('Error creating vendor:', error);
+    res.status(500).json({ error: 'Failed to create campus stall.' });
+  }
+});
+
+/**
+ * PATCH /api/admin/vendors/:id
+ * Updates an existing campus stall/vendor
+ */
+router.patch('/vendors/:id', (req, res) => {
+  try {
+    const admin = req.adminUser;
+    const { id } = req.params;
+    const existing = db.prepare(`SELECT * FROM vendors WHERE id = ?`).get(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Campus stall not found.' });
+    }
+
+    const { name, location, description, contactPhone } = req.body;
+    const cleanName =
+      name !== undefined ? String(name).trim() : existing.name;
+    if (!cleanName) {
+      return res.status(400).json({ error: 'Campus stall / vendor name cannot be empty.' });
+    }
+
+    const duplicate = db
+      .prepare(`SELECT id, name FROM vendors WHERE LOWER(name) = LOWER(?) AND id != ?`)
+      .get(cleanName, id);
+    if (duplicate) {
+      return res.status(409).json({ error: `Another campus stall named "${duplicate.name}" already exists.` });
+    }
+
+    const cleanLocation =
+      location !== undefined
+        ? String(location).trim() || 'SSU Bulan Campus'
+        : existing.location;
+    const cleanDescription =
+      description !== undefined ? String(description).trim() : existing.description;
+    const cleanPhone =
+      contactPhone !== undefined ? String(contactPhone).trim() : existing.contactPhone;
+    const now = new Date().toISOString();
+
+    db.prepare(
+      `UPDATE vendors
+       SET name = ?, location = ?, description = ?, contactPhone = ?, updatedAt = ?
+       WHERE id = ?`
+    ).run(cleanName, cleanLocation, cleanDescription, cleanPhone, now, id);
+
+    logAdminAction(admin.id, admin.email, 'UPDATE_VENDOR', 'VENDOR', id, {
+      name: cleanName,
+      location: cleanLocation,
+    });
+
+    const updated = db
+      .prepare(
+        `SELECT v.*, (SELECT COUNT(*) FROM meals m WHERE m.vendorId = v.id) as mealCount
+         FROM vendors v WHERE v.id = ?`
+      )
+      .get(id);
+    res.json(updated);
+  } catch (error) {
+    console.error('Error updating vendor:', error);
+    res.status(500).json({ error: 'Failed to update campus stall.' });
+  }
+});
+
+/**
+ * DELETE /api/admin/vendors/:id
+ * Deletes an unused campus stall/vendor
+ */
+router.delete('/vendors/:id', (req, res) => {
+  try {
+    const admin = req.adminUser;
+    const { id } = req.params;
+    const existing = db.prepare(`SELECT * FROM vendors WHERE id = ?`).get(id);
+    if (!existing) {
+      return res.status(404).json({ error: 'Campus stall not found.' });
+    }
+
+    const linkedCount = db
+      .prepare(`SELECT COUNT(*) as count FROM meals WHERE vendorId = ?`)
+      .get(id).count;
+    if (linkedCount > 0) {
+      return res.status(400).json({
+        error: `Cannot delete "${existing.name}" because ${linkedCount} meal listing(s) are assigned to it. Reassign or delete those meals first.`,
+      });
+    }
+
+    db.prepare(`DELETE FROM vendors WHERE id = ?`).run(id);
+
+    logAdminAction(admin.id, admin.email, 'DELETE_VENDOR', 'VENDOR', id, {
+      name: existing.name,
+      location: existing.location,
+    });
+
+    res.json({
+      success: true,
+      message: `Campus stall "${existing.name}" deleted.`,
+      deletedId: id,
+    });
+  } catch (error) {
+    console.error('Error deleting vendor:', error);
+    res.status(500).json({ error: 'Failed to delete campus stall.' });
+  }
+});
+
+/**
  * GET /api/admin/meals
  * Full searchable and filterable meal management list
  */

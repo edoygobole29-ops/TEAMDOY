@@ -29,6 +29,62 @@ export function seedDatabase(force = false) {
       SET imageUrl = ''
       WHERE id = 'meal-draft-1' AND imageUrl LIKE '%unsplash.com%'
     `).run();
+
+    // Migrate legacy sample vendors to Biglang Liko, School Canteen, and Java Rice
+    const legacyNames = {
+      'ven-1': "Aling Nena's Lutong Bahay",
+      'ven-2': 'Bulan Fresh Bites & Greens',
+      'ven-3': "Manong Jun's Halal Grill & Carinderia",
+      'ven-4': 'Kasanggayahan Health Bowls',
+      'ven-5': "Nanay Elena's Merienda & Lugawan",
+    };
+
+    const ven4 = db.prepare(`SELECT id, name FROM vendors WHERE id = 'ven-4'`).get();
+    if (ven4 && ven4.name === legacyNames['ven-4']) {
+      db.prepare(`UPDATE meals SET vendorId = 'ven-2' WHERE vendorId = 'ven-4'`).run();
+      db.prepare(`DELETE FROM vendors WHERE id = 'ven-4'`).run();
+    }
+
+    const ven5 = db.prepare(`SELECT id, name FROM vendors WHERE id = 'ven-5'`).get();
+    if (ven5 && ven5.name === legacyNames['ven-5']) {
+      db.prepare(`UPDATE meals SET vendorId = 'ven-1' WHERE vendorId = 'ven-5'`).run();
+      db.prepare(`DELETE FROM vendors WHERE id = 'ven-5'`).run();
+    }
+
+    const nowMig = new Date().toISOString();
+    const venUpdates = [
+      {
+        id: 'ven-1',
+        oldName: legacyNames['ven-1'],
+        name: 'Biglang Liko',
+        location: 'SSU Bulan Campus, Biglang Liko Area',
+        description: 'Local campus food stall serving affordable home-cooked rice meals, lugaw, and student snacks.',
+      },
+      {
+        id: 'ven-2',
+        oldName: legacyNames['ven-2'],
+        name: 'School Canteen',
+        location: 'SSU Bulan Main School Canteen',
+        description: 'Main campus canteen offering everyday Filipino viands, vegetable dishes, and noodle bowls.',
+      },
+      {
+        id: 'ven-3',
+        oldName: legacyNames['ven-3'],
+        name: 'Java Rice',
+        location: 'SSU Bulan Campus, Java Rice Stall',
+        description: 'Campus food stall specializing in spiced rice bowls, grilled halal chicken, and beef kebab plates.',
+      },
+    ];
+
+    for (const u of venUpdates) {
+      const existingVen = db.prepare(`SELECT id, name FROM vendors WHERE id = ?`).get(u.id);
+      if (existingVen && existingVen.name === u.oldName) {
+        db.prepare(
+          `UPDATE vendors SET name = ?, location = ?, description = ?, updatedAt = ? WHERE id = ?`
+        ).run(u.name, u.location, u.description, nowMig, u.id);
+      }
+    }
+
     return;
   }
 
@@ -90,38 +146,24 @@ export function seedDatabase(force = false) {
   const vendors = [
     {
       id: 'ven-1',
-      name: "Aling Nena's Lutong Bahay",
-      location: 'Main University Canteen, Stall #1',
-      description: 'Home-cooked traditional Bicolano vegetable and fish dishes for Bulan students.',
+      name: 'Biglang Liko',
+      location: 'SSU Bulan Campus, Biglang Liko Area',
+      description: 'Local campus food stall serving affordable home-cooked rice meals, lugaw, and student snacks.',
       contactPhone: '0917-123-4567',
     },
     {
       id: 'ven-2',
-      name: 'Bulan Fresh Bites & Greens',
-      location: 'CICT Building Kiosk, Ground Floor',
-      description: 'Healthy, plant-based and vegetable merienda choices prepared daily.',
+      name: 'School Canteen',
+      location: 'SSU Bulan Main School Canteen',
+      description: 'Main campus canteen offering everyday Filipino viands, vegetable dishes, and noodle bowls.',
       contactPhone: '0928-555-8899',
     },
     {
       id: 'ven-3',
-      name: "Manong Jun's Halal Grill & Carinderia",
-      location: 'West Gate Food Alley, Stall #4',
-      description: 'Certified halal-sourced beef, chicken, and vegetable viands without pork or lard.',
+      name: 'Java Rice',
+      location: 'SSU Bulan Campus, Java Rice Stall',
+      description: 'Campus food stall specializing in spiced rice bowls, grilled halal chicken, and beef kebab plates.',
       contactPhone: '0905-333-2211',
-    },
-    {
-      id: 'ven-4',
-      name: 'Kasanggayahan Health Bowls',
-      location: 'Student Activity Center, South Wing',
-      description: 'Nutritious rice bowls, corn dishes, and allergen-conscious student meals.',
-      contactPhone: '0919-444-7733',
-    },
-    {
-      id: 'ven-5',
-      name: "Nanay Elena's Merienda & Lugawan",
-      location: 'Old Library Pavilion Kiosk',
-      description: 'Budget-friendly warm rice porridge, boiled sweet potatoes, and saba bananas.',
-      contactPhone: '0922-888-1122',
     },
   ];
 
@@ -209,13 +251,13 @@ export function seedDatabase(force = false) {
   const sampleMeals = [
     {
       id: 'meal-1',
-      vendorId: 'ven-1',
+      vendorId: 'ven-2',
       name: 'Ginisang Monggo with Malunggay (Pork-Free)',
       description: 'Mung bean stew simmered with fresh homegrown moringa leaves, ripe native tomatoes, garlic, and onions. Cooked in vegetable oil with no meat or fish broth.',
       price: 35.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-1'],
       status: 'VERIFIED',
-      verificationNotes: 'Vendor recipe reviewed in-person at Bulan Campus Canteen Stall 1. Confirmed zero pork or pork broth used. Prepared in separate vegetable pot.',
+      verificationNotes: 'Vendor recipe reviewed in-person at School Canteen. Confirmed zero pork or pork broth used. Prepared in separate vegetable pot.',
       verifiedByAdminId: admin1Id,
       verifiedAt: '2026-10-15T09:30:00Z',
       safetyNotes: 'Cooked on a dedicated vegetable stove. Soy sauce is not used; seasoned with iodized rock salt.',
@@ -227,13 +269,13 @@ export function seedDatabase(force = false) {
     },
     {
       id: 'meal-2',
-      vendorId: 'ven-2',
+      vendorId: 'ven-1',
       name: 'Crispy Tokwa Bites with Calamansi-Glaze',
       description: 'Golden fried local soybean bean curd tossed in fresh Bulan calamansi juice, mild native chili, and gluten-free tamari reduction.',
       price: 40.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-2'],
       status: 'VERIFIED',
-      verificationNotes: 'CICT Kiosk inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
+      verificationNotes: 'Biglang Liko stall inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
       verifiedByAdminId: admin2Id,
       verifiedAt: '2026-10-18T14:15:00Z',
       safetyNotes: 'Contains Soy. Fryer oil is reserved exclusively for tofu and vegetable lumpia.',
@@ -251,7 +293,7 @@ export function seedDatabase(force = false) {
       price: 65.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-3'],
       status: 'VERIFIED',
-      verificationNotes: 'Manong Jun presented certified Halal poultry delivery invoices. Separate halal charcoal grill and separate utensils verified.',
+      verificationNotes: 'Java Rice stall presented certified Halal poultry delivery invoices. Separate halal charcoal grill and separate utensils verified.',
       verifiedByAdminId: admin1Id,
       verifiedAt: '2026-10-20T11:00:00Z',
       safetyNotes: 'Strict Halal protocol observed. No alcohol or pork stored within the stall.',
@@ -263,13 +305,13 @@ export function seedDatabase(force = false) {
     },
     {
       id: 'meal-4',
-      vendorId: 'ven-4',
+      vendorId: 'ven-2',
       name: 'Laing na Dahon ng Gabi (Pure Coconut Milk & Chili)',
       description: 'Sun-dried taro leaves slowly simmered in thick coconut cream (kakang gata), ginger, garlic, and sili. Made strictly without pork or shrimp paste.',
       price: 45.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-4'],
       status: 'VERIFIED',
-      verificationNotes: 'Checked ingredients batch in Student Center South Wing. Vendor verified no bagoong (alamang) or dried fish used.',
+      verificationNotes: 'Checked ingredients batch at School Canteen. Vendor verified no bagoong (alamang) or dried fish used.',
       verifiedByAdminId: admin2Id,
       verifiedAt: '2026-10-22T08:45:00Z',
       safetyNotes: 'Natural rich coconut milk. No crustacean products.',
@@ -281,13 +323,13 @@ export function seedDatabase(force = false) {
     },
     {
       id: 'meal-5',
-      vendorId: 'ven-5',
+      vendorId: 'ven-1',
       name: 'Plain Steamed Lugaw with Toasted Garlic & Calamansi',
       description: 'Traditional comforting rice congee gently cooked with ginger and scallions. Served with fresh calamansi and golden toasted garlic.',
       price: 25.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-5'],
       status: 'VERIFIED',
-      verificationNotes: 'Nanay Elena verified base is pure water, ginger, and local Dinorado rice with no chicken bouillon cubes or MSG.',
+      verificationNotes: 'Biglang Liko stall verified base is pure water, ginger, and local Dinorado rice with no chicken bouillon cubes or MSG.',
       verifiedByAdminId: admin1Id,
       verifiedAt: '2026-10-23T07:15:00Z',
       safetyNotes: 'Extremely mild, easy to digest, zero dairy or gluten.',
@@ -305,7 +347,7 @@ export function seedDatabase(force = false) {
       price: 35.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-6'],
       status: 'VERIFIED',
-      verificationNotes: 'Ingredients verified at Bulan Fresh Bites. Rice vermicelli noodles checked for 100% rice flour purity.',
+      verificationNotes: 'Ingredients verified at School Canteen. Rice vermicelli noodles checked for 100% rice flour purity.',
       verifiedByAdminId: admin2Id,
       verifiedAt: '2026-10-24T10:00:00Z',
       safetyNotes: 'Cooked on a clean wok with vegetable oil. Free of egg and dairy.',
@@ -323,7 +365,7 @@ export function seedDatabase(force = false) {
       price: 75.0,
       imageUrl: SEED_MEAL_PHOTOS['meal-7'],
       status: 'VERIFIED',
-      verificationNotes: 'Halal certificate checked for beef supplier. Turmeric rice prepared with real luyang dilaw (raw turmeric), not artificial dye.',
+      verificationNotes: 'Halal certificate checked for beef supplier at Java Rice. Turmeric rice prepared with real luyang dilaw (raw turmeric), not artificial dye.',
       verifiedByAdminId: admin1Id,
       verifiedAt: '2026-10-25T13:30:00Z',
       safetyNotes: 'Zero peanut or tree nut traces. Egg-free formulation.',
@@ -353,7 +395,7 @@ export function seedDatabase(force = false) {
     },
     {
       id: 'meal-flagged-1',
-      vendorId: 'ven-5',
+      vendorId: 'ven-2',
       name: 'Arroz Caldo with Toasted Garlic (FLAGGED FOR REVIEW)',
       description: 'Warm chicken and ginger rice broth. Flagged after student report indicated presence of non-declared chicken liver garnish.',
       price: 30.0,
