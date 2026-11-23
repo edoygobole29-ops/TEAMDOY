@@ -8,9 +8,27 @@ const DEFAULT_SUPABASE_URL = 'https://kjnfbawooyrurpxmlbgw.supabase.co';
 const DEFAULT_ANON_KEY = 'sb_publishable_ONVRc0lLpBNcyPJc72SW1Q_tTtlhrQ0';
 const DEFAULT_SERVICE_KEY = 'sb_secret_KfSsxcEmeu_23yE53hHklA_7KhT3h7w';
 
-const supabaseUrl = process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL;
-const supabaseAnonKey = process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || DEFAULT_ANON_KEY;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || DEFAULT_SERVICE_KEY;
+function normalizeSupabaseUrl(rawUrl) {
+  if (!rawUrl) return DEFAULT_SUPABASE_URL;
+  const trimmed = String(rawUrl).trim();
+  try {
+    return new URL(trimmed).origin;
+  } catch (_e) {
+    return trimmed.replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+  }
+}
+
+const supabaseUrl = normalizeSupabaseUrl(
+  process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || DEFAULT_SUPABASE_URL
+);
+const supabaseAnonKey = (
+  process.env.SUPABASE_ANON_KEY ||
+  process.env.VITE_SUPABASE_ANON_KEY ||
+  DEFAULT_ANON_KEY
+).trim();
+const supabaseServiceKey = (
+  process.env.SUPABASE_SERVICE_ROLE_KEY || DEFAULT_SERVICE_KEY
+).trim();
 const supabaseDbUrl = process.env.SUPABASE_DB_URL || process.env.DATABASE_URL;
 
 export const supabaseConfig = {

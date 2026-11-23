@@ -16,12 +16,14 @@ ON CONFLICT (id) DO NOTHING;
 
 -- 1b. Campus Food Vendors
 INSERT INTO public.vendors (id, name, location, description, contact_phone) VALUES
-('ven-1', 'Aling Nena''s Lutong Bahay', 'Main University Canteen, Stall #1', 'Home-cooked traditional Bicolano vegetable and fish dishes for Bulan students.', '0917-123-4567'),
-('ven-2', 'Bulan Fresh Bites & Greens', 'CICT Building Kiosk, Ground Floor', 'Healthy, plant-based and vegetable merienda choices prepared daily.', '0928-555-8899'),
-('ven-3', 'Manong Jun''s Halal Grill & Carinderia', 'West Gate Food Alley, Stall #4', 'Certified halal-sourced beef, chicken, and vegetable viands without pork or lard.', '0905-333-2211'),
-('ven-4', 'Kasanggayahan Health Bowls', 'Student Activity Center, South Wing', 'Nutritious rice bowls, corn dishes, and allergen-conscious student meals.', '0919-444-7733'),
-('ven-5', 'Nanay Elena''s Merienda & Lugawan', 'Old Library Pavilion Kiosk', 'Budget-friendly warm rice porridge, boiled sweet potatoes, and saba bananas.', '0922-888-1122')
-ON CONFLICT (id) DO NOTHING;
+('ven-1', 'Biglang Liko', 'SSU Bulan Campus, Biglang Liko Area', 'Local campus food stall serving affordable home-cooked rice meals, lugaw, and student snacks.', '0917-123-4567'),
+('ven-2', 'School Canteen', 'SSU Bulan Main School Canteen', 'Main campus canteen offering everyday Filipino viands, vegetable dishes, and noodle bowls.', '0928-555-8899'),
+('ven-3', 'Java Rice', 'SSU Bulan Campus, Java Rice Stall', 'Campus food stall specializing in spiced rice bowls, grilled halal chicken, and beef kebab plates.', '0905-333-2211')
+ON CONFLICT (id) DO UPDATE SET
+    name = EXCLUDED.name,
+    location = EXCLUDED.location,
+    description = EXCLUDED.description,
+    contact_phone = EXCLUDED.contact_phone;
 
 -- 1c. Dietary Classifications
 INSERT INTO public.dietary_restrictions (id, name, description) VALUES
@@ -51,24 +53,24 @@ INSERT INTO public.meals (
     verification_notes, verified_by_admin_id, verified_at, safety_notes, is_sample_seed
 ) VALUES
 (
-    'meal-1', 'ven-1',
+    'meal-1', 'ven-2',
     'Ginisang Monggo with Malunggay (Pork-Free)',
     'Mung bean stew simmered with fresh homegrown moringa leaves, ripe native tomatoes, garlic, and onions. Cooked in vegetable oil with no meat or fish broth.',
     35.00,
-    'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80',
+    '/assets/aistudio/Ginisang_Monggo_with_Malunggay__Pork-Free__ad6fe8c0.jpg',
     'VERIFIED',
-    'Vendor recipe reviewed in-person at Bulan Campus Canteen Stall 1. Confirmed zero pork or pork broth used.',
+    'Vendor recipe reviewed in-person at School Canteen. Confirmed zero pork or pork broth used. Prepared in separate vegetable pot.',
     'admin-user-edoy', '2026-10-15T09:30:00Z',
-    'Cooked on a dedicated vegetable stove. Seasoned with iodized rock salt.', 1
+    'Cooked on a dedicated vegetable stove. Soy sauce is not used; seasoned with iodized rock salt.', 1
 ),
 (
-    'meal-2', 'ven-2',
+    'meal-2', 'ven-1',
     'Crispy Tokwa Bites with Calamansi-Glaze',
     'Golden fried local soybean bean curd tossed in fresh Bulan calamansi juice, mild native chili, and gluten-free tamari reduction.',
     40.00,
-    'https://images.unsplash.com/photo-1540420773420-3366772f4999?auto=format&fit=crop&w=800&q=80',
+    '/assets/aistudio/Crispy_Tokwa_Bites_with_Calamansi-Glaze_6a6dbc15.jpg',
     'VERIFIED',
-    'CICT Kiosk inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
+    'Biglang Liko stall inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
     'admin-sorsu-verifier', '2026-10-18T14:15:00Z',
     'Contains Soy. Fryer oil is reserved exclusively for tofu and vegetable lumpia.', 1
 ),
@@ -77,33 +79,77 @@ INSERT INTO public.meals (
     'Halal Chicken Inasal Rice Bowl',
     'Marinated chicken breast skewers grilled over charcoal with lemongrass, ginger, annatto oil, and calamansi. Served with steaming garlic rice.',
     65.00,
-    'https://images.unsplash.com/photo-1598515214211-89d3c73ae83b?auto=format&fit=crop&w=800&q=80',
+    '/assets/aistudio/Halal_Chicken_Inasal_Rice_Bowl_b641a195.jpg',
     'VERIFIED',
-    'Manong Jun presented certified Halal poultry delivery invoices. Separate halal charcoal grill verified.',
+    'Java Rice stall presented certified Halal poultry delivery invoices. Separate halal charcoal grill and separate utensils verified.',
     'admin-user-edoy', '2026-10-20T11:00:00Z',
     'Strict Halal protocol observed. No alcohol or pork stored within the stall.', 1
 ),
 (
-    'meal-4', 'ven-4',
+    'meal-4', 'ven-2',
     'Laing na Dahon ng Gabi (Pure Coconut Milk & Chili)',
     'Sun-dried taro leaves slowly simmered in thick coconut cream (kakang gata), ginger, garlic, and sili. Made strictly without pork or shrimp paste.',
     45.00,
-    'https://images.unsplash.com/photo-1546549032-9571cd6b27df?auto=format&fit=crop&w=800&q=80',
+    '/assets/aistudio/Laing_na_Dahon_ng_Gabi__Pure_Coconut_Milk__d687dea6.jpg',
     'VERIFIED',
-    'Checked ingredients batch in Student Center South Wing. No bagoong or dried fish used.',
+    'Checked ingredients batch at School Canteen. Vendor verified no bagoong (alamang) or dried fish used.',
     'admin-sorsu-verifier', '2026-10-22T08:45:00Z',
     'Natural rich coconut milk. No crustacean products.', 1
 ),
 (
-    'meal-5', 'ven-5',
+    'meal-5', 'ven-1',
     'Plain Steamed Lugaw with Toasted Garlic & Calamansi',
     'Traditional comforting rice congee gently cooked with ginger and scallions. Served with fresh calamansi and golden toasted garlic.',
     25.00,
-    'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&w=800&q=80',
+    '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
     'VERIFIED',
-    'Nanay Elena verified base is pure water, ginger, and Dinorado rice with no chicken bouillon cubes.',
+    'Biglang Liko stall verified base is pure water, ginger, and local Dinorado rice with no chicken bouillon cubes or MSG.',
     'admin-user-edoy', '2026-10-23T07:15:00Z',
     'Extremely mild, easy to digest, zero dairy or gluten.', 1
+),
+(
+    'meal-6', 'ven-2',
+    'Vegetable Bihon Guisado',
+    'Gluten-free rice vermicelli noodles wok-stirred with fresh cabbage, shredded carrots, chayote, and green beans in vegetable seasoning.',
+    35.00,
+    '/assets/aistudio/Vegetable_Bihon_Guisado_ccc7febd.jpg',
+    'VERIFIED',
+    'Ingredients verified at School Canteen. Rice vermicelli noodles checked for 100% rice flour purity.',
+    'admin-sorsu-verifier', '2026-10-24T10:00:00Z',
+    'Cooked on a clean wok with vegetable oil. Free of egg and dairy.', 1
+),
+(
+    'meal-7', 'ven-3',
+    'Halal Spiced Beef Kebab with Turmeric Rice',
+    'Lean minced beef marinated in cumin, coriander, and native onions, char-grilled and served with golden turmeric jasmine rice.',
+    75.00,
+    '/assets/aistudio/Halal_Beef_Kebab_Plate_aa4b1119.jpg',
+    'VERIFIED',
+    'Halal certificate checked for beef supplier at Java Rice. Turmeric rice prepared with real luyang dilaw (raw turmeric), not artificial dye.',
+    'admin-user-edoy', '2026-10-25T13:30:00Z',
+    'Zero peanut or tree nut traces. Egg-free formulation.', 1
+),
+(
+    'meal-draft-1', 'ven-1',
+    'Tortang Talong with Tomato Salsa (Under Review)',
+    'Roasted eggplant coated with beaten eggs and pan-fried. Awaiting allergen inspection on seasoning oil.',
+    35.00,
+    '',
+    'DRAFT',
+    'Pending vendor check on shared griddle cross-contact with shrimp paste.',
+    NULL, NULL,
+    'Not yet verified. Do not consume if you have severe egg or fish allergies.', 1
+),
+(
+    'meal-flagged-1', 'ven-2',
+    'Arroz Caldo with Toasted Garlic (FLAGGED FOR REVIEW)',
+    'Warm chicken and ginger rice broth. Flagged after student report indicated presence of non-declared chicken liver garnish.',
+    30.00,
+    '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
+    'FLAGGED',
+    'Flagged on 2026-10-26 due to student report RPT-2026-0012 regarding unlisted organ meats.',
+    'admin-user-edoy', '2026-10-10T12:00:00Z',
+    'Listing temporarily withdrawn from public directory while vendor confirms recipe.', 1
 )
 ON CONFLICT (id) DO NOTHING;
 

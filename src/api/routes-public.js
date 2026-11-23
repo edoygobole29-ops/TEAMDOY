@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { db, getMealDetails } from '../db/database.js';
+import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
 
 const router = Router();
 
@@ -251,6 +252,7 @@ router.post('/meals/:id/choices', (req, res) => {
       .prepare(`SELECT COUNT(*) as count FROM meal_choices WHERE mealId = ?`)
       .get(id);
 
+    triggerBackgroundSupabaseSync();
     res.status(201).json({
       success: true,
       message: 'Meal choice recorded. Thank you for using Campus Meal Guide!',
@@ -337,6 +339,7 @@ router.post('/meals/:id/reports', (req, res) => {
       now
     );
 
+    triggerBackgroundSupabaseSync();
     res.status(201).json({
       success: true,
       referenceCode,

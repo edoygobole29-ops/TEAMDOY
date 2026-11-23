@@ -6,6 +6,7 @@ import {
   validateVerificationPrerequisites,
 } from '../db/state-machine.js';
 import { seedDatabase } from '../db/seed.js';
+import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
 
 const router = Router();
 
@@ -267,6 +268,7 @@ router.post('/vendors', (req, res) => {
     const created = db
       .prepare(`SELECT *, 0 as mealCount FROM vendors WHERE id = ?`)
       .get(id);
+    triggerBackgroundSupabaseSync();
     res.status(201).json(created);
   } catch (error) {
     console.error('Error creating vendor:', error);
@@ -328,6 +330,7 @@ router.patch('/vendors/:id', (req, res) => {
          FROM vendors v WHERE v.id = ?`
       )
       .get(id);
+    triggerBackgroundSupabaseSync();
     res.json(updated);
   } catch (error) {
     console.error('Error updating vendor:', error);
@@ -364,6 +367,7 @@ router.delete('/vendors/:id', (req, res) => {
       location: existing.location,
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message: `Campus stall "${existing.name}" deleted.`,
@@ -593,6 +597,7 @@ router.post('/meals', (req, res) => {
     });
 
     const newMeal = getMealDetails(mealId);
+    triggerBackgroundSupabaseSync();
     res.status(201).json(newMeal);
   } catch (error) {
     console.error('Error creating meal:', error);
@@ -715,6 +720,7 @@ router.patch('/meals/:id', (req, res) => {
     });
 
     const updated = getMealDetails(id);
+    triggerBackgroundSupabaseSync();
     res.json(updated);
   } catch (error) {
     console.error('Error updating meal:', error);
@@ -780,6 +786,7 @@ router.post('/meals/:id/verify', (req, res) => {
       verificationNotes,
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message: 'Meal listing successfully verified and published to the public directory.',
@@ -830,6 +837,7 @@ router.post('/meals/:id/flag', (req, res) => {
       reason,
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message:
@@ -874,6 +882,7 @@ router.post('/meals/:id/archive', (req, res) => {
       toStatus: 'ARCHIVED',
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message: 'Meal archived.',
@@ -917,6 +926,7 @@ router.post('/meals/:id/reopen', (req, res) => {
       toStatus: 'DRAFT',
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message: 'Meal reopened for review as DRAFT.',
@@ -948,6 +958,7 @@ router.delete('/meals/:id', (req, res) => {
       vendorId: meal.vendorId,
     });
 
+    triggerBackgroundSupabaseSync();
     res.json({
       success: true,
       message: `Meal "${meal.name}" deleted.`,
@@ -1076,6 +1087,7 @@ router.patch('/reports/:id', (req, res) => {
       )
       .get(id);
 
+    triggerBackgroundSupabaseSync();
     res.json(updated);
   } catch (error) {
     console.error('Error updating report:', error);
