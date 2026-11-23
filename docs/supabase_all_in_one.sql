@@ -187,9 +187,7 @@ CREATE POLICY "Public can record meal choices" ON public.meal_choices FOR INSERT
 
 -- 4. Seed Initial Data
 INSERT INTO public.admins (id, email, display_name, password_hash, role) VALUES
-('admin-user-edoy', 'edoygobole29@gmail.com', 'Edoy (Authorized Verifier)', 'verifier2026', 'admin'),
-('admin-sorsu-verifier', 'verifier.bulan@sorsu.edu.ph', 'SorsU CICT Food Committee Verifier', 'verifier2026', 'verifier'),
-('admin-sorsu-main', 'admin@sorsu.edu.ph', 'SSU Bulan Campus Admin', 'verifier2026', 'admin')
+('admin-user-edoy', 'edoygobole29@gmail.com', 'Edoy (Authorized Verifier)', NULL, 'admin')
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO public.vendors (id, name, location, description, contact_phone) VALUES

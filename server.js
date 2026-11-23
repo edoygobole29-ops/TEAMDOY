@@ -11,10 +11,20 @@ const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+
   const PORT = Number(
     process.env.DEFAULT_APP_PORT ||
       (process.env.PORT && process.env.PORT !== process.env.NGINX_PORT ? process.env.PORT : 3000)
   );
+
+  // Baseline HTTP security headers (iframe-compatible)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
 
   // Initialize DB & Seed Data
   try {
@@ -24,7 +34,7 @@ async function startServer() {
     console.error('Database startup error:', err);
   }
 
-  app.use(express.json());
+  app.use(express.json({ limit: '256kb' }));
 
   // Mount API Endpoints
   app.use('/api', publicRoutes);

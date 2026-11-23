@@ -1,4 +1,4 @@
-import { supabaseAdmin, supabaseConfig } from './supabase.js';
+import { supabaseAdmin, supabasePgPool, supabaseConfig } from './supabase.js';
 import { db } from './database.js';
 
 function assertNoError(result, context) {
@@ -9,63 +9,354 @@ function assertNoError(result, context) {
 }
 
 /**
- * Checks if Supabase has tables created and accessible
+ * Checks if Supabase has tables created and accessible (via service client or pooled PG)
  */
 export async function checkSupabaseStatus() {
-  if (!supabaseConfig.isConfigured || !supabaseAdmin) {
-    return {
-      connected: false,
-      hasTables: false,
-      message: 'Supabase client is not configured.',
-    };
-  }
-
-  try {
-    const { error } = await supabaseAdmin.from('meals').select('id').limit(1);
-    if (error) {
-      if (
-        error.code === 'PGRST205' ||
-        error.message?.includes('schema cache') ||
-        error.message?.includes('relation') ||
-        error.code === '42P01'
-      ) {
+  if (supabaseAdmin) {
+    try {
+      const { error } = await supabaseAdmin.from('meals').select('id').limit(1);
+      if (error) {
+        if (
+          error.code === 'PGRST205' ||
+          error.message?.includes('schema cache') ||
+          error.message?.includes('relation') ||
+          error.code === '42P01'
+        ) {
+          return {
+            connected: true,
+            hasTables: false,
+            error: error.message,
+            message:
+              'Connected to Supabase project, but database tables are not yet created. Run docs/supabase_setup.sql in the Supabase SQL Editor.',
+          };
+        }
         return {
-          connected: true,
+          connected: false,
           hasTables: false,
           error: error.message,
-          message:
-            'Connected to Supabase project, but database tables are not yet created. Run docs/supabase_setup.sql in the Supabase SQL Editor.',
+          message: `Supabase query error: ${error.message}`,
         };
       }
       return {
+        connected: true,
+        hasTables: true,
+        message: 'Supabase tables are online and responding.',
+      };
+    } catch (err) {
+      return {
         connected: false,
         hasTables: false,
-        error: error.message,
-        message: `Supabase query error: ${error.message}`,
+        error: err.message,
+        message: `Failed to connect to Supabase: ${err.message}`,
       };
     }
-    return {
-      connected: true,
-      hasTables: true,
-      message: 'Supabase tables are online and responding.',
-    };
-  } catch (err) {
-    return {
-      connected: false,
-      hasTables: false,
-      error: err.message,
-      message: `Failed to connect to Supabase: ${err.message}`,
-    };
   }
+
+  if (supabasePgPool) {
+    try {
+      await supabasePgPool.query('SELECT id FROM public.meals LIMIT 1');
+      return {
+        connected: true,
+        hasTables: true,
+        message: 'Supabase PostgreSQL pool is online and responding.',
+      };
+    } catch (err) {
+      return {
+        connected: false,
+        hasTables: false,
+        error: err.message,
+        message: `Supabase PostgreSQL pool error: ${err.message}`,
+      };
+    }
+  }
+
+  return {
+    connected: false,
+    hasTables: false,
+    message: supabaseConfig.isConfigured
+      ? 'Set SUPABASE_SERVICE_ROLE_KEY or DATABASE_URL in server environment variables to enable backend sync.'
+      : 'Supabase client is not configured.',
+  };
 }
 
 let syncInFlight = null;
 
+async function syncViaPgPool() {
+  const client = await supabasePgPool.connect();
+  try {
+    await client.query('BEGIN');
+
+    // 1. Admins (resolve by lowercase email)
+    const localAdmins = db.prepare(`SELECT * FROM admins`).all();
+    const existingAdmins = await client.query(`SELECT id, email FROM public.admins`);
+    const supaAdminByEmail = new Map(
+      existingAdmins.rows.map((a) => [String(a.email).toLowerCase(), a.id])
+    );
+    const localToSupaAdminId = new Map();
+
+    for (const a of localAdmins) {
+      const emailKey = String(a.email).toLowerCase();
+      const resolvedId = supaAdminByEmail.get(emailKey) || a.id;
+      localToSupaAdminId.set(a.id, resolvedId);
+      await client.query(
+        `INSERT INTO public.admins (id, google_subject_id, email, display_name, password_hash, role, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, NULL, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET
+           display_name = EXCLUDED.display_name,
+           role = EXCLUDED.role,
+           updated_at = EXCLUDED.updated_at`,
+        [
+          resolvedId,
+          a.googleSubjectId || null,
+          a.email,
+          a.displayName,
+          a.role || 'admin',
+          a.createdAt,
+          a.updatedAt,
+        ]
+      );
+    }
+
+    const mapAdminId = (localId) => (localId ? localToSupaAdminId.get(localId) || null : null);
+
+    // 2. Vendors
+    const localVendors = db.prepare(`SELECT * FROM vendors`).all();
+    const localVendorIds = localVendors.map((v) => v.id);
+    for (const v of localVendors) {
+      await client.query(
+        `INSERT INTO public.vendors (id, name, location, description, contact_phone, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET
+           name = EXCLUDED.name,
+           location = EXCLUDED.location,
+           description = EXCLUDED.description,
+           contact_phone = EXCLUDED.contact_phone,
+           updated_at = EXCLUDED.updated_at`,
+        [v.id, v.name, v.location, v.description || null, v.contactPhone || null, v.createdAt, v.updatedAt]
+      );
+    }
+
+    // 3. Dietary Restrictions & Allergens & Ingredients
+    const localDietary = db.prepare(`SELECT * FROM dietary_restrictions`).all();
+    const existingDiet = await client.query(`SELECT id, name FROM public.dietary_restrictions`);
+    const dietMap = new Map(existingDiet.rows.map((r) => [String(r.name).toLowerCase(), r.id]));
+    const localToSupaDietId = new Map();
+    for (const d of localDietary) {
+      const resolvedId = dietMap.get(String(d.name).toLowerCase()) || d.id;
+      localToSupaDietId.set(d.id, resolvedId);
+      await client.query(
+        `INSERT INTO public.dietary_restrictions (id, name, description)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description`,
+        [resolvedId, d.name, d.description || null]
+      );
+    }
+
+    const localAllergens = db.prepare(`SELECT * FROM allergens`).all();
+    const existingAlg = await client.query(`SELECT id, name FROM public.allergens`);
+    const algMap = new Map(existingAlg.rows.map((r) => [String(r.name).toLowerCase(), r.id]));
+    const localToSupaAlgId = new Map();
+    for (const a of localAllergens) {
+      const resolvedId = algMap.get(String(a.name).toLowerCase()) || a.id;
+      localToSupaAlgId.set(a.id, resolvedId);
+      await client.query(
+        `INSERT INTO public.allergens (id, name, description)
+         VALUES ($1, $2, $3)
+         ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description`,
+        [resolvedId, a.name, a.description || null]
+      );
+    }
+
+    const localIngs = db.prepare(`SELECT * FROM ingredients`).all();
+    const existingIng = await client.query(`SELECT id, name FROM public.ingredients`);
+    const ingMap = new Map(existingIng.rows.map((r) => [String(r.name).toLowerCase(), r.id]));
+    const localToSupaIngId = new Map();
+    for (const ing of localIngs) {
+      const key = String(ing.name).trim().toLowerCase();
+      let resolvedId = ingMap.get(key);
+      if (!resolvedId) {
+        resolvedId = ing.id;
+        ingMap.set(key, resolvedId);
+        await client.query(
+          `INSERT INTO public.ingredients (id, name) VALUES ($1, $2) ON CONFLICT (id) DO NOTHING`,
+          [resolvedId, ing.name.trim()]
+        );
+      }
+      localToSupaIngId.set(ing.id, resolvedId);
+    }
+
+    // 4. Meals (before pruning stale vendors)
+    const localMeals = db.prepare(`SELECT * FROM meals`).all();
+    const localMealIds = localMeals.map((m) => m.id);
+    for (const m of localMeals) {
+      await client.query(
+        `INSERT INTO public.meals (
+          id, vendor_id, name, description, price, image_url, status,
+          verification_notes, verified_by_admin_id, verified_at, safety_notes,
+          is_sample_seed, created_at, updated_at, archived_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
+        ON CONFLICT (id) DO UPDATE SET
+          vendor_id = EXCLUDED.vendor_id,
+          name = EXCLUDED.name,
+          description = EXCLUDED.description,
+          price = EXCLUDED.price,
+          image_url = EXCLUDED.image_url,
+          status = EXCLUDED.status,
+          verification_notes = EXCLUDED.verification_notes,
+          verified_by_admin_id = EXCLUDED.verified_by_admin_id,
+          verified_at = EXCLUDED.verified_at,
+          safety_notes = EXCLUDED.safety_notes,
+          is_sample_seed = EXCLUDED.is_sample_seed,
+          updated_at = EXCLUDED.updated_at,
+          archived_at = EXCLUDED.archived_at`,
+        [
+          m.id,
+          m.vendorId,
+          m.name,
+          m.description,
+          m.price,
+          m.imageUrl || null,
+          m.status,
+          m.verificationNotes || null,
+          mapAdminId(m.verifiedByAdminId),
+          m.verifiedAt || null,
+          m.safetyNotes || null,
+          m.isSampleSeed ?? 0,
+          m.createdAt,
+          m.updatedAt,
+          m.archivedAt || null,
+        ]
+      );
+    }
+
+    // 5. Prune stale meals & stale vendors
+    if (localMealIds.length > 0) {
+      await client.query(`DELETE FROM public.meals WHERE NOT (id = ANY($1::text[]))`, [localMealIds]);
+    }
+    if (localVendorIds.length > 0) {
+      await client.query(`DELETE FROM public.vendors WHERE NOT (id = ANY($1::text[]))`, [localVendorIds]);
+    }
+
+    // 6. Sync junction tables
+    if (localMealIds.length > 0) {
+      await client.query(`DELETE FROM public.meal_ingredients WHERE meal_id = ANY($1::text[])`, [localMealIds]);
+      for (const r of db.prepare(`SELECT * FROM meal_ingredients`).all()) {
+        const sid = localToSupaIngId.get(r.ingredientId);
+        if (sid) {
+          await client.query(
+            `INSERT INTO public.meal_ingredients (meal_id, ingredient_id, is_key_ingredient)
+             VALUES ($1, $2, $3) ON CONFLICT (meal_id, ingredient_id) DO NOTHING`,
+            [r.mealId, sid, r.isKeyIngredient ?? 0]
+          );
+        }
+      }
+
+      await client.query(`DELETE FROM public.meal_allergens WHERE meal_id = ANY($1::text[])`, [localMealIds]);
+      for (const r of db.prepare(`SELECT * FROM meal_allergens`).all()) {
+        const sid = localToSupaAlgId.get(r.allergenId);
+        if (sid) {
+          await client.query(
+            `INSERT INTO public.meal_allergens (meal_id, allergen_id, severity)
+             VALUES ($1, $2, $3) ON CONFLICT (meal_id, allergen_id) DO NOTHING`,
+            [r.mealId, sid, r.severity || 'CONTAINS']
+          );
+        }
+      }
+
+      await client.query(`DELETE FROM public.meal_dietary_restrictions WHERE meal_id = ANY($1::text[])`, [localMealIds]);
+      for (const r of db.prepare(`SELECT * FROM meal_dietary_restrictions`).all()) {
+        const sid = localToSupaDietId.get(r.dietaryId);
+        if (sid) {
+          await client.query(
+            `INSERT INTO public.meal_dietary_restrictions (meal_id, dietary_id, verified_by_admin_id, review_notes, is_verified)
+             VALUES ($1, $2, $3, $4, $5) ON CONFLICT (meal_id, dietary_id) DO NOTHING`,
+            [r.mealId, sid, mapAdminId(r.verifiedByAdminId), r.reviewNotes || null, r.isVerified ?? 1]
+          );
+        }
+      }
+    }
+
+    // 7. Reports, Choices, Audit Logs
+    const localReports = db.prepare(`SELECT * FROM meal_reports`).all();
+    for (const r of localReports) {
+      await client.query(
+        `INSERT INTO public.meal_reports (
+          id, reference_code, meal_id, category, description, optional_contact,
+          status, admin_notes, resolved_by_admin_id, resolved_at, submitted_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        ON CONFLICT (id) DO UPDATE SET
+          status = EXCLUDED.status,
+          admin_notes = EXCLUDED.admin_notes,
+          resolved_by_admin_id = EXCLUDED.resolved_by_admin_id,
+          resolved_at = EXCLUDED.resolved_at`,
+        [
+          r.id,
+          r.referenceCode,
+          r.mealId,
+          r.category,
+          r.description,
+          r.optionalContact || null,
+          r.status,
+          r.adminNotes || null,
+          mapAdminId(r.resolvedByAdminId),
+          r.resolvedAt || null,
+          r.submittedAt,
+        ]
+      );
+    }
+
+    const localChoices = db.prepare(`SELECT * FROM meal_choices`).all();
+    for (const c of localChoices) {
+      await client.query(
+        `INSERT INTO public.meal_choices (id, meal_id, dedup_token, created_at)
+         VALUES ($1, $2, $3, $4) ON CONFLICT (id) DO NOTHING`,
+        [c.id, c.mealId, c.dedupToken || null, c.createdAt]
+      );
+    }
+
+    const localAuditLogs = db.prepare(`SELECT * FROM admin_audit_logs`).all();
+    for (const l of localAuditLogs) {
+      let details = {};
+      try {
+        details = typeof l.changeDetails === 'string' ? JSON.parse(l.changeDetails) : l.changeDetails || {};
+      } catch (_e) {
+        details = { raw: String(l.changeDetails) };
+      }
+      await client.query(
+        `INSERT INTO public.admin_audit_logs (id, admin_id, admin_email, action, entity_type, entity_id, change_details, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) ON CONFLICT (id) DO NOTHING`,
+        [
+          l.id,
+          mapAdminId(l.adminId) || l.adminId,
+          l.adminEmail,
+          l.action,
+          l.entityType,
+          l.entityId,
+          JSON.stringify(details),
+          l.createdAt,
+        ]
+      );
+    }
+
+    await client.query('COMMIT');
+    return {
+      success: true,
+      vendorsSynced: localVendors.length,
+      mealsSynced: localMeals.length,
+      reportsSynced: localReports.length,
+      choicesSynced: localChoices.length,
+      message: `Successfully synchronized ${localVendors.length} vendors, ${localMeals.length} meals, ${localReports.length} reports, and ${localChoices.length} choices to Supabase PostgreSQL.`,
+    };
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
 /**
- * Full bidirectional-safe mirror from local SQLite database to Supabase:
- * - Upserts admins, vendors, dietary restrictions, allergens, ingredients, meals, junctions, reports, choices, and audit logs
- * - Reassigns meals to current vendors before pruning stale legacy vendors (e.g. ven-4, ven-5)
- * - Removes stale meals/vendors/junctions in Supabase that were deleted locally
+ * Full mirror from local SQLite database to Supabase
  */
 export async function syncLocalToSupabase() {
   if (syncInFlight) {
@@ -82,7 +373,11 @@ export async function syncLocalToSupabase() {
     }
 
     try {
-      // 1. Sync Admins (resolve by lowercase email to avoid unique email conflicts)
+      if (!supabaseAdmin && supabasePgPool) {
+        return await syncViaPgPool();
+      }
+
+      // 1. Sync Admins (never upload local scrypt hashes to Supabase)
       const localAdmins = db.prepare(`SELECT * FROM admins`).all();
       const existingSupaAdminsRes = assertNoError(
         await supabaseAdmin.from('admins').select('id, email'),
@@ -103,8 +398,8 @@ export async function syncLocalToSupabase() {
           google_subject_id: a.googleSubjectId || null,
           email: a.email,
           display_name: a.displayName,
-          password_hash: a.passwordHash || null,
-          role: a.role || 'verifier',
+          password_hash: null,
+          role: a.role || 'admin',
           created_at: a.createdAt,
           updated_at: a.updatedAt,
         });
@@ -122,7 +417,7 @@ export async function syncLocalToSupabase() {
         return localToSupaAdminId.get(localId) || null;
       };
 
-      // 2. Sync Vendors (Upsert current campus stalls first so meals can reference them)
+      // 2. Sync Vendors
       const localVendors = db.prepare(`SELECT * FROM vendors`).all();
       const localVendorIds = new Set(localVendors.map((v) => v.id));
       if (localVendors.length > 0) {
@@ -141,7 +436,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 3. Sync Dietary Restrictions (resolve by lowercase name)
+      // 3. Sync Dietary Restrictions
       const localDietary = db.prepare(`SELECT * FROM dietary_restrictions`).all();
       const existingSupaDietaryRes = assertNoError(
         await supabaseAdmin.from('dietary_restrictions').select('id, name'),
@@ -170,7 +465,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 4. Sync Allergens (resolve by lowercase name)
+      // 4. Sync Allergens
       const localAllergens = db.prepare(`SELECT * FROM allergens`).all();
       const existingSupaAllergensRes = assertNoError(
         await supabaseAdmin.from('allergens').select('id, name'),
@@ -197,7 +492,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 5. Sync Ingredients (resolve by lowercase name to avoid unique name collisions)
+      // 5. Sync Ingredients
       const localIngredients = db.prepare(`SELECT * FROM ingredients`).all();
       const existingSupaIngsRes = assertNoError(
         await supabaseAdmin.from('ingredients').select('id, name'),
@@ -229,7 +524,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 6. Sync Meals (updates vendor_id links BEFORE stale vendors are pruned)
+      // 6. Sync Meals
       const localMeals = db.prepare(`SELECT * FROM meals`).all();
       const localMealIds = new Set(localMeals.map((m) => m.id));
       if (localMeals.length > 0) {
@@ -256,7 +551,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 7. Prune stale meals & stale vendors (e.g. ven-4, ven-5) removed from the updated system
+      // 7. Prune stale meals & stale vendors
       const existingSupaMealsRes = assertNoError(
         await supabaseAdmin.from('meals').select('id'),
         'Fetch Supabase meal IDs'
@@ -285,7 +580,7 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 8. Sync Meal Junction Tables (replace cleanly for current meals)
+      // 8. Sync Junctions
       const mealIdList = Array.from(localMealIds);
       if (mealIdList.length > 0) {
         assertNoError(
@@ -360,7 +655,7 @@ export async function syncLocalToSupabase() {
         }
       }
 
-      // 9. Sync Meal Reports
+      // 9. Reports, Choices, Audit Logs
       const localReports = db.prepare(`SELECT * FROM meal_reports`).all();
       if (localReports.length > 0) {
         const reportRows = localReports.map((r) => ({
@@ -382,7 +677,6 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 10. Sync Meal Choices
       const localChoices = db.prepare(`SELECT * FROM meal_choices`).all();
       if (localChoices.length > 0) {
         const choiceRows = localChoices.map((c) => ({
@@ -397,7 +691,6 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 11. Sync Admin Audit Logs
       const localAuditLogs = db.prepare(`SELECT * FROM admin_audit_logs`).all();
       if (localAuditLogs.length > 0) {
         const auditRows = localAuditLogs.map((l) => {

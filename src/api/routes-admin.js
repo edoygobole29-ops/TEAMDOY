@@ -1,6 +1,16 @@
 import { Router } from 'express';
 import { db, getMealDetails, logAdminAction } from '../db/database.js';
-import { authMiddleware, ADMIN_ALLOWLIST } from './auth.js';
+import {
+  authMiddleware,
+  PRIMARY_ADMIN_EMAIL,
+  isAuthorizedOwnerEmail,
+  hashPassword,
+  verifyPassword,
+  verifyConstantTimeSecret,
+  issueSessionToken,
+  verifySessionToken,
+  revokeSessionToken,
+} from './auth.js';
 import {
   canTransitionStatus,
   validateVerificationPrerequisites,
@@ -10,103 +20,267 @@ import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
 
 const router = Router();
 
-// Public auth inspection / session verification route
-router.get('/auth/me', (req, res) => {
-  const authHeader = req.headers.authorization;
-  let adminEmail = '';
-  if (authHeader && authHeader.startsWith('Bearer ')) {
-    adminEmail = authHeader.replace('Bearer ', '').trim().toLowerCase();
-  } else if (req.headers['x-admin-email']) {
-    adminEmail = String(req.headers['x-admin-email']).trim().toLowerCase();
+// Brute-force protection for authentication endpoints
+const authAttemptsMap = new Map();
+function checkAuthRateLimit(ip, limit = 10, windowMs = 15 * 60 * 1000) {
+  const now = Date.now();
+  const record = authAttemptsMap.get(ip);
+  if (!record || now > record.resetTime) {
+    authAttemptsMap.set(ip, { count: 1, resetTime: now + windowMs });
+    return true;
   }
-
-  if (!adminEmail) {
-    return res.json({ authenticated: false, user: null, allowlist: ADMIN_ALLOWLIST });
+  if (record.count >= limit) {
+    return false;
   }
+  record.count++;
+  return true;
+}
 
-  const isAllowed = ADMIN_ALLOWLIST.some(
-    (allowed) => allowed.toLowerCase() === adminEmail
-  );
+const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+function isValidId(value) {
+  return typeof value === 'string' && VALID_ID_REGEX.test(value);
+}
 
-  if (!isAllowed) {
-    return res.json({
-      authenticated: false,
-      user: null,
-      error: 'Email not authorized',
-      allowlist: ADMIN_ALLOWLIST,
-    });
+function escapeLikePattern(value) {
+  return String(value).replace(/[\\%_]/g, '\\$&');
+}
+
+function sanitizeImageUrl(rawUrl) {
+  if (rawUrl === undefined || rawUrl === null || rawUrl === '') return null;
+  if (typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.length > 500) return false;
+  if (trimmed.startsWith('/assets/')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return false;
+  } catch (_e) {
+    return false;
   }
+}
 
-  const admin = db
-    .prepare(`SELECT id, email, displayName, role, createdAt, updatedAt FROM admins WHERE LOWER(email) = ?`)
-    .get(adminEmail);
+function getEnvPasscode() {
+  return (process.env.ADMIN_ACCESS_PASSCODE || '').trim();
+}
 
+function hasClaimedScryptPassword() {
+  const owner = db
+    .prepare(`SELECT passwordHash FROM admins WHERE LOWER(email) = ?`)
+    .get(PRIMARY_ADMIN_EMAIL);
+  return !!(owner?.passwordHash && owner.passwordHash.startsWith('scrypt:'));
+}
+
+/**
+ * GET /api/admin/auth/status
+ * Reports whether first-run owner password claim is needed (never exposes secrets or emails)
+ */
+router.get('/auth/status', (_req, res) => {
+  const envConfigured = getEnvPasscode().length > 0;
+  const claimed = hasClaimedScryptPassword();
   res.json({
-    authenticated: true,
-    user: admin || {
-      id: 'admin-temp',
-      email: adminEmail,
-      displayName: adminEmail.split('@')[0],
-      role: 'admin',
-    },
-    allowlist: ADMIN_ALLOWLIST,
+    requiresSetup: !envConfigured && !claimed,
+    envPasscodeConfigured: envConfigured,
   });
 });
 
 /**
+ * GET /api/admin/auth/me
+ * Verifies cryptographic Bearer token (never trusts raw email headers)
+ */
+router.get('/auth/me', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.json({ authenticated: false, user: null });
+  }
+
+  const token = authHeader.slice(7).trim();
+  const session = verifySessionToken(token);
+  if (!session || !isAuthorizedOwnerEmail(session.email)) {
+    return res.json({ authenticated: false, user: null });
+  }
+
+  const admin = db
+    .prepare(
+      `SELECT id, email, displayName, role, createdAt, updatedAt FROM admins WHERE LOWER(email) = ?`
+    )
+    .get(PRIMARY_ADMIN_EMAIL);
+
+  if (!admin) {
+    return res.json({ authenticated: false, user: null });
+  }
+
+  res.json({
+    authenticated: true,
+    user: admin,
+  });
+});
+
+/**
+ * POST /api/admin/auth/setup
+ * One-time first-run owner password setup (locks automatically once claimed or when env passcode is configured)
+ */
+router.post('/auth/setup', (req, res) => {
+  const ip = req.ip || 'anonymous';
+  if (!checkAuthRateLimit(`setup:${ip}`, 10, 15 * 60 * 1000)) {
+    return res.status(429).json({
+      error: 'Too many setup attempts. Please wait a few minutes before trying again.',
+    });
+  }
+
+  try {
+    if (getEnvPasscode().length > 0) {
+      return res.status(403).json({
+        error: 'Initial setup is disabled because an environment access passcode is configured.',
+      });
+    }
+
+    if (hasClaimedScryptPassword()) {
+      return res.status(403).json({
+        error: 'Administrator password has already been claimed. Please sign in normally.',
+      });
+    }
+
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+      return res.status(400).json({
+        error: 'Please enter the authorized owner email and a strong password (at least 8 characters).',
+      });
+    }
+
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isAuthorizedOwnerEmail(cleanEmail)) {
+      return res.status(403).json({
+        error: 'Access denied. Only the authorized system owner can set up and access the Admin Dashboard.',
+      });
+    }
+
+    if (password.length < 8 || password.length > 128) {
+      return res.status(400).json({
+        error: 'Password must be between 8 and 128 characters.',
+      });
+    }
+
+    const passwordHash = hashPassword(password);
+    const now = new Date().toISOString();
+
+    const setupResult = db.transaction(() => {
+      const existing = db
+        .prepare(`SELECT id, passwordHash FROM admins WHERE LOWER(email) = ?`)
+        .get(PRIMARY_ADMIN_EMAIL);
+
+      if (existing?.passwordHash && existing.passwordHash.startsWith('scrypt:')) {
+        return { conflict: true };
+      }
+
+      if (existing) {
+        db.prepare(
+          `UPDATE admins SET passwordHash = ?, updatedAt = ? WHERE id = ?`
+        ).run(passwordHash, now, existing.id);
+      } else {
+        db.prepare(
+          `INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'admin', ?, ?)`
+        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Edoy (Authorized Verifier)', passwordHash, now, now);
+      }
+
+      const owner = db
+        .prepare(`SELECT id, email, displayName, role FROM admins WHERE LOWER(email) = ?`)
+        .get(PRIMARY_ADMIN_EMAIL);
+      return { conflict: false, owner };
+    })();
+
+    if (setupResult.conflict) {
+      return res.status(403).json({
+        error: 'Administrator password has already been claimed. Please sign in normally.',
+      });
+    }
+
+    const token = issueSessionToken(setupResult.owner);
+    res.status(201).json({
+      success: true,
+      token,
+      user: setupResult.owner,
+    });
+  } catch (err) {
+    console.error('Admin setup error:', err);
+    res.status(500).json({ error: 'Internal setup error. Please try again.' });
+  }
+});
+
+/**
  * POST /api/admin/auth/login
- * Validates verifier credentials (email + password)
+ * Authenticates ONLY the authorized system owner and issues a signed HMAC Bearer token
  */
 router.post('/auth/login', (req, res) => {
+  const ip = req.ip || 'anonymous';
+  if (!checkAuthRateLimit(`login:${ip}`, 10, 15 * 60 * 1000)) {
+    return res.status(429).json({
+      error: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
+    });
+  }
+
   try {
-    const { email, password } = req.body;
-    if (!email || !password) {
-      return res.status(400).json({ error: 'Please enter both your verifier email and password.' });
+    const { email, password } = req.body || {};
+    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+      return res.status(400).json({ error: 'Please enter both your email and password.' });
     }
 
-    const cleanEmail = String(email).trim().toLowerCase();
-    const isAllowed = ADMIN_ALLOWLIST.some(
-      (allowed) => allowed.toLowerCase() === cleanEmail
-    );
-
-    if (!isAllowed) {
-      return res.status(401).json({
-        error: `Access denied. Email '${cleanEmail}' is not in the approved administrator allowlist.`,
+    const cleanEmail = email.trim().toLowerCase();
+    if (!isAuthorizedOwnerEmail(cleanEmail)) {
+      return res.status(403).json({
+        error: 'Access denied. Only the authorized system owner can access the Admin Dashboard.',
       });
     }
 
+    const envPasscode = getEnvPasscode();
     let admin = db
       .prepare(`SELECT * FROM admins WHERE LOWER(email) = ?`)
-      .get(cleanEmail);
+      .get(PRIMARY_ADMIN_EMAIL);
 
-    if (!admin) {
-      // Auto-provision if in allowlist
-      const id = 'admin-' + Math.random().toString(36).substring(2, 9);
-      const now = new Date().toISOString();
-      const defaultPassword = 'verifier2026';
-      db.prepare(
-        `INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?, ?)`
-      ).run(id, cleanEmail, cleanEmail.split('@')[0], defaultPassword, 'admin', now, now);
-      admin = db.prepare(`SELECT * FROM admins WHERE id = ?`).get(id);
+    if (envPasscode.length > 0) {
+      if (!verifyConstantTimeSecret(password, envPasscode)) {
+        return res.status(401).json({
+          error: 'Incorrect password. Please verify your credentials and try again.',
+        });
+      }
+      if (!admin) {
+        const now = new Date().toISOString();
+        db.prepare(
+          `INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, NULL, 'admin', ?, ?)`
+        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Edoy (Authorized Verifier)', now, now);
+        admin = db
+          .prepare(`SELECT * FROM admins WHERE LOWER(email) = ?`)
+          .get(PRIMARY_ADMIN_EMAIL);
+      }
+    } else {
+      if (!admin?.passwordHash || !admin.passwordHash.startsWith('scrypt:')) {
+        return res.status(403).json({
+          error: 'First-run setup is required before signing in. Please set your owner password.',
+          requiresSetup: true,
+        });
+      }
+      if (!verifyPassword(password, admin.passwordHash)) {
+        return res.status(401).json({
+          error: 'Incorrect password. Please verify your credentials and try again.',
+        });
+      }
     }
 
-    // Verify credential (matching stored password or default fallback credential 'verifier2026')
-    const validPassword = admin.passwordHash || 'verifier2026';
-    if (password !== validPassword && password !== 'verifier2026') {
-      return res.status(401).json({
-        error: 'Incorrect verifier password. Please verify your credentials and try again.',
-      });
-    }
+    const user = {
+      id: admin.id,
+      email: admin.email,
+      displayName: admin.displayName,
+      role: admin.role,
+    };
 
+    const token = issueSessionToken(user);
     res.json({
       success: true,
-      token: cleanEmail,
-      user: {
-        id: admin.id,
-        email: admin.email,
-        displayName: admin.displayName,
-        role: admin.role,
-      },
+      token,
+      user,
     });
   } catch (err) {
     console.error('Login error:', err);
@@ -115,7 +289,19 @@ router.post('/auth/login', (req, res) => {
 });
 
 /**
- * Protect all subsequent administrative routes
+ * POST /api/admin/auth/logout
+ * Server-side token revocation
+ */
+router.post('/auth/logout', (req, res) => {
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    revokeSessionToken(authHeader.slice(7).trim());
+  }
+  res.json({ success: true });
+});
+
+/**
+ * Protect all subsequent administrative routes with signed session & strict single-owner check
  */
 router.use(authMiddleware);
 
@@ -151,7 +337,6 @@ router.get('/dashboard', (_req, res) => {
 
     const totalMealChoices = db.prepare(`SELECT COUNT(*) as count FROM meal_choices`).get().count;
 
-    // Dietary category distribution for verified meals
     const dietaryDistribution = db
       .prepare(
         `SELECT dr.name, COUNT(mdr.mealId) as count
@@ -163,7 +348,6 @@ router.get('/dashboard', (_req, res) => {
       )
       .all();
 
-    // Top chosen meals
     const topChosenMeals = db
       .prepare(
         `SELECT m.id, m.name, v.name as vendorName, COUNT(mc.id) as choiceCount
@@ -200,7 +384,6 @@ router.get('/dashboard', (_req, res) => {
 
 /**
  * GET /api/admin/vendors
- * Lists all campus stalls/vendors with meal counts
  */
 router.get('/vendors', (_req, res) => {
   try {
@@ -221,15 +404,14 @@ router.get('/vendors', (_req, res) => {
 
 /**
  * POST /api/admin/vendors
- * Creates a new campus stall/vendor
  */
 router.post('/vendors', (req, res) => {
   try {
     const admin = req.adminUser;
-    const { name, location, description, contactPhone } = req.body;
+    const { name, location, description, contactPhone } = req.body || {};
 
-    if (!name || typeof name !== 'string' || name.trim().length === 0) {
-      return res.status(400).json({ error: 'Campus stall / vendor name is required.' });
+    if (!name || typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 100) {
+      return res.status(400).json({ error: 'Campus stall / vendor name is required (max 100 chars).' });
     }
 
     const cleanName = name.trim();
@@ -244,7 +426,7 @@ router.post('/vendors', (req, res) => {
     const now = new Date().toISOString();
     const cleanLocation =
       location && typeof location === 'string' && location.trim().length > 0
-        ? location.trim()
+        ? location.trim().slice(0, 150)
         : 'SSU Bulan Campus';
 
     db.prepare(
@@ -254,8 +436,8 @@ router.post('/vendors', (req, res) => {
       id,
       cleanName,
       cleanLocation,
-      description ? String(description).trim() : '',
-      contactPhone ? String(contactPhone).trim() : '',
+      typeof description === 'string' ? description.trim().slice(0, 500) : '',
+      typeof contactPhone === 'string' ? contactPhone.trim().slice(0, 40) : '',
       now,
       now
     );
@@ -278,20 +460,23 @@ router.post('/vendors', (req, res) => {
 
 /**
  * PATCH /api/admin/vendors/:id
- * Updates an existing campus stall/vendor
  */
 router.patch('/vendors/:id', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid vendor identifier format.' });
+    }
+
     const existing = db.prepare(`SELECT * FROM vendors WHERE id = ?`).get(id);
     if (!existing) {
       return res.status(404).json({ error: 'Campus stall not found.' });
     }
 
-    const { name, location, description, contactPhone } = req.body;
+    const { name, location, description, contactPhone } = req.body || {};
     const cleanName =
-      name !== undefined ? String(name).trim() : existing.name;
+      typeof name === 'string' ? name.trim().slice(0, 100) : existing.name;
     if (!cleanName) {
       return res.status(400).json({ error: 'Campus stall / vendor name cannot be empty.' });
     }
@@ -304,13 +489,13 @@ router.patch('/vendors/:id', (req, res) => {
     }
 
     const cleanLocation =
-      location !== undefined
-        ? String(location).trim() || 'SSU Bulan Campus'
+      typeof location === 'string'
+        ? location.trim().slice(0, 150) || 'SSU Bulan Campus'
         : existing.location;
     const cleanDescription =
-      description !== undefined ? String(description).trim() : existing.description;
+      typeof description === 'string' ? description.trim().slice(0, 500) : existing.description;
     const cleanPhone =
-      contactPhone !== undefined ? String(contactPhone).trim() : existing.contactPhone;
+      typeof contactPhone === 'string' ? contactPhone.trim().slice(0, 40) : existing.contactPhone;
     const now = new Date().toISOString();
 
     db.prepare(
@@ -340,12 +525,15 @@ router.patch('/vendors/:id', (req, res) => {
 
 /**
  * DELETE /api/admin/vendors/:id
- * Deletes an unused campus stall/vendor
  */
 router.delete('/vendors/:id', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid vendor identifier format.' });
+    }
+
     const existing = db.prepare(`SELECT * FROM vendors WHERE id = ?`).get(id);
     if (!existing) {
       return res.status(404).json({ error: 'Campus stall not found.' });
@@ -381,29 +569,44 @@ router.delete('/vendors/:id', (req, res) => {
 
 /**
  * GET /api/admin/meals
- * Full searchable and filterable meal management list
  */
+const ALLOWED_MEAL_STATUSES = new Set(['ALL', 'DRAFT', 'VERIFIED', 'FLAGGED', 'ARCHIVED']);
 router.get('/meals', (req, res) => {
   try {
-    const { status, search = '', vendorId } = req.query;
+    const { status = 'ALL', search = '', vendorId = 'ALL' } = req.query;
 
-    let whereClauses = ['1=1'];
+    if (
+      typeof status !== 'string' ||
+      typeof search !== 'string' ||
+      typeof vendorId !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Invalid filter query parameter types.' });
+    }
+
+    const whereClauses = ['1=1'];
     const params = [];
 
-    if (status && typeof status === 'string' && status !== 'ALL') {
+    if (status !== 'ALL') {
+      if (!ALLOWED_MEAL_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid meal status filter.' });
+      }
       whereClauses.push('m.status = ?');
       params.push(status);
     }
 
-    if (vendorId && typeof vendorId === 'string' && vendorId !== 'ALL') {
+    if (vendorId !== 'ALL') {
+      if (!isValidId(vendorId)) {
+        return res.status(400).json({ error: 'Invalid vendor identifier filter.' });
+      }
       whereClauses.push('m.vendorId = ?');
       params.push(vendorId);
     }
 
-    if (search && typeof search === 'string' && search.trim().length > 0) {
-      const term = `%${search.trim().toLowerCase()}%`;
+    const trimmedSearch = search.trim().slice(0, 120);
+    if (trimmedSearch.length > 0) {
+      const term = `%${escapeLikePattern(trimmedSearch.toLowerCase())}%`;
       whereClauses.push(
-        '(LOWER(m.name) LIKE ? OR LOWER(v.name) LIKE ? OR LOWER(m.description) LIKE ?)'
+        `(LOWER(m.name) LIKE ? ESCAPE '\\' OR LOWER(v.name) LIKE ? ESCAPE '\\' OR LOWER(m.description) LIKE ? ESCAPE '\\')`
       );
       params.push(term, term, term);
     }
@@ -423,7 +626,6 @@ router.get('/meals', (req, res) => {
       )
       .all(...params);
 
-    // Hydrate
     const meals = mealsRaw.map((meal) => {
       const dietary = db
         .prepare(
@@ -472,17 +674,19 @@ router.get('/meals', (req, res) => {
  */
 router.get('/meals/:id', (req, res) => {
   try {
+    if (!isValidId(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
     const meal = getMealDetails(req.params.id);
     if (!meal) return res.status(404).json({ error: 'Meal not found.' });
     res.json(meal);
-  } catch (error) {
+  } catch (_error) {
     res.status(500).json({ error: 'Failed to load meal details.' });
   }
 });
 
 /**
  * POST /api/admin/meals
- * Creates a meal. Starts strictly in DRAFT state per state machine.
  */
 router.post('/meals', (req, res) => {
   try {
@@ -498,25 +702,34 @@ router.post('/meals', (req, res) => {
       dietary = [],
       safetyNotes,
       verificationNotes,
-    } = req.body;
+    } = req.body || {};
 
-    if (!name || typeof name !== 'string' || name.trim().length === 0) {
-      return res.status(400).json({ error: 'Meal name is required.' });
+    if (!name || typeof name !== 'string' || name.trim().length === 0 || name.trim().length > 160) {
+      return res.status(400).json({ error: 'Meal name is required (max 160 characters).' });
     }
 
     const priceNum = parseFloat(price);
-    if (isNaN(priceNum) || priceNum < 0) {
-      return res.status(400).json({ error: 'Price must be a non-negative number.' });
+    if (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 100000) {
+      return res.status(400).json({ error: 'Price must be a valid non-negative number.' });
     }
 
-    if (!vendorId) {
-      return res.status(400).json({ error: 'Vendor/stall must be selected.' });
+    if (!isValidId(vendorId)) {
+      return res.status(400).json({ error: 'Valid campus stall/vendor must be selected.' });
+    }
+    const vendorExists = db.prepare(`SELECT id FROM vendors WHERE id = ?`).get(vendorId);
+    if (!vendorExists) {
+      return res.status(400).json({ error: 'Selected campus stall/vendor does not exist.' });
+    }
+
+    const safeImageUrl = sanitizeImageUrl(imageUrl);
+    if (safeImageUrl === false) {
+      return res.status(400).json({
+        error: 'Image URL must be an https/http link or a local /assets/ image path.',
+      });
     }
 
     const mealId = 'meal-' + Math.random().toString(36).substring(2, 10);
     const now = new Date().toISOString();
-
-    // Default status is DRAFT
     const status = 'DRAFT';
 
     db.prepare(
@@ -529,21 +742,21 @@ router.post('/meals', (req, res) => {
       mealId,
       vendorId,
       name.trim(),
-      (description || '').trim(),
+      typeof description === 'string' ? description.trim().slice(0, 1500) : '',
       priceNum,
-      imageUrl || null,
+      safeImageUrl,
       status,
-      verificationNotes || null,
-      safetyNotes || null,
+      typeof verificationNotes === 'string' ? verificationNotes.trim().slice(0, 1000) : null,
+      typeof safetyNotes === 'string' ? safetyNotes.trim().slice(0, 1000) : null,
       now,
       now
     );
 
-    // Save ingredients
     if (Array.isArray(ingredients)) {
-      for (const ing of ingredients) {
+      for (const ing of ingredients.slice(0, 40)) {
         if (!ing || typeof ing !== 'string') continue;
-        const ingName = ing.trim();
+        const ingName = ing.trim().slice(0, 100);
+        if (!ingName) continue;
         let ingRow = db
           .prepare(`SELECT id FROM ingredients WHERE LOWER(name) = ?`)
           .get(ingName.toLowerCase());
@@ -561,12 +774,12 @@ router.post('/meals', (req, res) => {
       }
     }
 
-    // Save allergens
     if (Array.isArray(allergens)) {
-      for (const alg of allergens) {
+      for (const alg of allergens.slice(0, 20)) {
+        if (typeof alg !== 'string') continue;
         const algRow = db
           .prepare(`SELECT id FROM allergens WHERE LOWER(name) = ?`)
-          .get(alg.toLowerCase());
+          .get(alg.trim().toLowerCase());
         if (algRow) {
           db.prepare(
             `INSERT OR IGNORE INTO meal_allergens (mealId, allergenId, severity) VALUES (?, ?, 'CONTAINS')`
@@ -575,12 +788,12 @@ router.post('/meals', (req, res) => {
       }
     }
 
-    // Save dietary restrictions
     if (Array.isArray(dietary)) {
-      for (const d of dietary) {
+      for (const d of dietary.slice(0, 20)) {
+        if (typeof d !== 'string') continue;
         const dRow = db
           .prepare(`SELECT id FROM dietary_restrictions WHERE LOWER(name) = ?`)
-          .get(d.toLowerCase());
+          .get(d.trim().toLowerCase());
         if (dRow) {
           db.prepare(
             `INSERT OR IGNORE INTO meal_dietary_restrictions (mealId, dietaryId, verifiedByAdminId, reviewNotes, isVerified) VALUES (?, ?, ?, 'Initial creation review', 1)`
@@ -590,7 +803,7 @@ router.post('/meals', (req, res) => {
     }
 
     logAdminAction(admin.id, admin.email, 'CREATE_MEAL', 'MEAL', mealId, {
-      name,
+      name: name.trim(),
       price: priceNum,
       status,
       vendorId,
@@ -607,12 +820,15 @@ router.post('/meals', (req, res) => {
 
 /**
  * PATCH /api/admin/meals/:id
- * Edit existing listing
  */
 router.patch('/meals/:id', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
+
     const existing = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
     if (!existing) return res.status(404).json({ error: 'Meal not found.' });
 
@@ -627,13 +843,33 @@ router.patch('/meals/:id', (req, res) => {
       dietary,
       safetyNotes,
       verificationNotes,
-    } = req.body;
+    } = req.body || {};
 
     let priceNum = existing.price;
     if (price !== undefined) {
       priceNum = parseFloat(price);
-      if (isNaN(priceNum) || priceNum < 0) {
+      if (!Number.isFinite(priceNum) || priceNum < 0 || priceNum > 100000) {
         return res.status(400).json({ error: 'Price must be non-negative.' });
+      }
+    }
+
+    if (vendorId !== undefined) {
+      if (!isValidId(vendorId)) {
+        return res.status(400).json({ error: 'Invalid vendor identifier.' });
+      }
+      const vendorExists = db.prepare(`SELECT id FROM vendors WHERE id = ?`).get(vendorId);
+      if (!vendorExists) {
+        return res.status(400).json({ error: 'Selected campus stall/vendor does not exist.' });
+      }
+    }
+
+    let safeImageUrl = null;
+    if (imageUrl !== undefined) {
+      safeImageUrl = sanitizeImageUrl(imageUrl);
+      if (safeImageUrl === false) {
+        return res.status(400).json({
+          error: 'Image URL must be an https/http link or a local /assets/ image path.',
+        });
       }
     }
 
@@ -651,23 +887,23 @@ router.patch('/meals/:id', (req, res) => {
         updatedAt = ?
       WHERE id = ?`
     ).run(
-      name !== undefined ? name.trim() : null,
-      description !== undefined ? description.trim() : null,
+      typeof name === 'string' && name.trim() ? name.trim().slice(0, 160) : null,
+      typeof description === 'string' ? description.trim().slice(0, 1500) : null,
       priceNum,
       vendorId || null,
-      imageUrl !== undefined ? imageUrl : null,
-      safetyNotes !== undefined ? safetyNotes : null,
-      verificationNotes !== undefined ? verificationNotes : null,
+      imageUrl !== undefined ? safeImageUrl : null,
+      typeof safetyNotes === 'string' ? safetyNotes.trim().slice(0, 1000) : null,
+      typeof verificationNotes === 'string' ? verificationNotes.trim().slice(0, 1000) : null,
       now,
       id
     );
 
-    // Update ingredients if provided
     if (Array.isArray(ingredients)) {
       db.prepare(`DELETE FROM meal_ingredients WHERE mealId = ?`).run(id);
-      for (const ing of ingredients) {
+      for (const ing of ingredients.slice(0, 40)) {
         if (!ing || typeof ing !== 'string') continue;
-        const ingName = ing.trim();
+        const ingName = ing.trim().slice(0, 100);
+        if (!ingName) continue;
         let ingRow = db
           .prepare(`SELECT id FROM ingredients WHERE LOWER(name) = ?`)
           .get(ingName.toLowerCase());
@@ -685,13 +921,13 @@ router.patch('/meals/:id', (req, res) => {
       }
     }
 
-    // Update allergens if provided
     if (Array.isArray(allergens)) {
       db.prepare(`DELETE FROM meal_allergens WHERE mealId = ?`).run(id);
-      for (const alg of allergens) {
+      for (const alg of allergens.slice(0, 20)) {
+        if (typeof alg !== 'string') continue;
         const algRow = db
           .prepare(`SELECT id FROM allergens WHERE LOWER(name) = ?`)
-          .get(alg.toLowerCase());
+          .get(alg.trim().toLowerCase());
         if (algRow) {
           db.prepare(
             `INSERT OR IGNORE INTO meal_allergens (mealId, allergenId, severity) VALUES (?, ?, 'CONTAINS')`
@@ -700,13 +936,13 @@ router.patch('/meals/:id', (req, res) => {
       }
     }
 
-    // Update dietary if provided
     if (Array.isArray(dietary)) {
       db.prepare(`DELETE FROM meal_dietary_restrictions WHERE mealId = ?`).run(id);
-      for (const d of dietary) {
+      for (const d of dietary.slice(0, 20)) {
+        if (typeof d !== 'string') continue;
         const dRow = db
           .prepare(`SELECT id FROM dietary_restrictions WHERE LOWER(name) = ?`)
-          .get(d.toLowerCase());
+          .get(d.trim().toLowerCase());
         if (dRow) {
           db.prepare(
             `INSERT OR IGNORE INTO meal_dietary_restrictions (mealId, dietaryId, verifiedByAdminId, reviewNotes, isVerified) VALUES (?, ?, ?, 'Reviewed on update', 1)`
@@ -716,7 +952,7 @@ router.patch('/meals/:id', (req, res) => {
     }
 
     logAdminAction(admin.id, admin.email, 'UPDATE_MEAL', 'MEAL', id, {
-      updatedFields: Object.keys(req.body),
+      updatedFields: Object.keys(req.body || {}),
     });
 
     const updated = getMealDetails(id);
@@ -730,31 +966,31 @@ router.patch('/meals/:id', (req, res) => {
 
 /**
  * POST /api/admin/meals/:id/verify
- * Explicit administrator action to verify a DRAFT or FLAGGED listing
  */
 router.post('/meals/:id/verify', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
     const { notes } = req.body || {};
 
     const meal = getMealDetails(id);
     if (!meal) return res.status(404).json({ error: 'Meal not found.' });
 
-    // Validate state transition rule
     const transition = canTransitionStatus(meal.status, 'VERIFIED');
     if (!transition.valid) {
       return res.status(400).json({ error: transition.error });
     }
 
-    // Validate verification completeness gate
     const prereq = validateVerificationPrerequisites({
       name: meal.name,
       price: meal.price,
       vendorId: meal.vendorId,
       ingredientsCount: (meal.ingredients || []).length,
       dietaryRestrictionsCount: (meal.dietaryRestrictions || []).length,
-      verificationNotes: notes || meal.verificationNotes,
+      verificationNotes: typeof notes === 'string' ? notes : meal.verificationNotes,
       verifierAdminId: admin.id,
     });
 
@@ -766,8 +1002,8 @@ router.post('/meals/:id/verify', (req, res) => {
 
     const now = new Date().toISOString();
     const verificationNotes =
-      notes && notes.trim().length > 0
-        ? notes.trim()
+      typeof notes === 'string' && notes.trim().length > 0
+        ? notes.trim().slice(0, 1000)
         : meal.verificationNotes || `Verified on-site at Bulan campus by ${admin.displayName}`;
 
     db.prepare(
@@ -800,12 +1036,14 @@ router.post('/meals/:id/verify', (req, res) => {
 
 /**
  * POST /api/admin/meals/:id/flag
- * Transitions VERIFIED -> FLAGGED
  */
 router.post('/meals/:id/flag', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
     const { reason } = req.body || {};
 
     const meal = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
@@ -821,7 +1059,8 @@ router.post('/meals/:id/flag', (req, res) => {
     }
 
     const now = new Date().toISOString();
-    const flagNote = `[FLAGGED by ${admin.displayName} on ${now.substring(0, 10)}]: ${reason.trim()}`;
+    const cleanReason = reason.trim().slice(0, 500);
+    const flagNote = `[FLAGGED by ${admin.displayName} on ${now.substring(0, 10)}]: ${cleanReason}`;
 
     db.prepare(
       `UPDATE meals SET
@@ -834,7 +1073,7 @@ router.post('/meals/:id/flag', (req, res) => {
     logAdminAction(admin.id, admin.email, 'FLAG_MEAL', 'MEAL', id, {
       fromStatus: meal.status,
       toStatus: 'FLAGGED',
-      reason,
+      reason: cleanReason,
     });
 
     triggerBackgroundSupabaseSync();
@@ -852,12 +1091,14 @@ router.post('/meals/:id/flag', (req, res) => {
 
 /**
  * POST /api/admin/meals/:id/archive
- * Transitions to ARCHIVED
  */
 router.post('/meals/:id/archive', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
 
     const meal = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
     if (!meal) return res.status(404).json({ error: 'Meal not found.' });
@@ -896,12 +1137,14 @@ router.post('/meals/:id/archive', (req, res) => {
 
 /**
  * POST /api/admin/meals/:id/reopen
- * Transitions ARCHIVED -> DRAFT
  */
 router.post('/meals/:id/reopen', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
 
     const meal = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
     if (!meal) return res.status(404).json({ error: 'Meal not found.' });
@@ -940,12 +1183,14 @@ router.post('/meals/:id/reopen', (req, res) => {
 
 /**
  * DELETE /api/admin/meals/:id
- * Permanently deletes a meal listing and logs the action
  */
 router.delete('/meals/:id', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
 
     const meal = db.prepare(`SELECT * FROM meals WHERE id = ?`).get(id);
     if (!meal) return res.status(404).json({ error: 'Meal not found.' });
@@ -973,14 +1218,21 @@ router.delete('/meals/:id', (req, res) => {
 /**
  * GET /api/admin/reports
  */
+const ALLOWED_REPORT_STATUSES = new Set(['ALL', 'PENDING', 'UNDER_REVIEW', 'RESOLVED', 'DISMISSED']);
 router.get('/reports', (req, res) => {
   try {
-    const { status } = req.query;
+    const { status = 'ALL' } = req.query;
+    if (typeof status !== 'string') {
+      return res.status(400).json({ error: 'Invalid report status query type.' });
+    }
 
     let whereClause = '1=1';
     const params = [];
 
-    if (status && typeof status === 'string' && status !== 'ALL') {
+    if (status !== 'ALL') {
+      if (!ALLOWED_REPORT_STATUSES.has(status)) {
+        return res.status(400).json({ error: 'Invalid report status filter.' });
+      }
       whereClause = 'r.status = ?';
       params.push(status);
     }
@@ -1006,13 +1258,16 @@ router.get('/reports', (req, res) => {
 
 /**
  * PATCH /api/admin/reports/:id
- * Update status, adminNotes, optionally flag meal
  */
 router.patch('/reports/:id', (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
-    const { status, adminNotes, flagMeal } = req.body;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid report identifier format.' });
+    }
+
+    const { status, adminNotes, flagMeal } = req.body || {};
 
     const report = db
       .prepare(`SELECT * FROM meal_reports WHERE id = ?`)
@@ -1026,7 +1281,7 @@ router.patch('/reports/:id', (req, res) => {
       'DISMISSED',
     ];
 
-    if (status && !validStatuses.includes(status)) {
+    if (status && (typeof status !== 'string' || !validStatuses.includes(status))) {
       return res.status(400).json({ error: 'Invalid report status.' });
     }
 
@@ -1047,14 +1302,13 @@ router.patch('/reports/:id', (req, res) => {
       WHERE id = ?`
     ).run(
       status || null,
-      adminNotes !== undefined ? adminNotes : null,
+      typeof adminNotes === 'string' ? adminNotes.trim().slice(0, 1000) : null,
       resolvedByAdminId,
       resolvedAt,
       id
     );
 
-    // If administrator chose to flag the affected meal
-    if (flagMeal) {
+    if (flagMeal === true) {
       db.prepare(
         `UPDATE meals SET status = 'FLAGGED', updatedAt = ? WHERE id = ?`
       ).run(now, report.mealId);
@@ -1096,6 +1350,20 @@ router.patch('/reports/:id', (req, res) => {
 });
 
 /**
+ * POST /api/admin/seed-reset
+ */
+router.post('/seed-reset', (_req, res) => {
+  try {
+    seedDatabase(true);
+    triggerBackgroundSupabaseSync();
+    res.json({ success: true, message: 'Sample demonstration data reloaded.' });
+  } catch (error) {
+    console.error('Error resetting seed data:', error);
+    res.status(500).json({ error: 'Failed to reload sample demonstration data.' });
+  }
+});
+
+/**
  * GET /api/admin/audit-logs
  */
 router.get('/audit-logs', (_req, res) => {
@@ -1106,7 +1374,7 @@ router.get('/audit-logs', (_req, res) => {
       )
       .all();
     res.json(logs);
-  } catch (error) {
+  } catch (_error) {
     res.status(500).json({ error: 'Failed to fetch audit logs.' });
   }
 });
@@ -1119,8 +1387,8 @@ router.get('/supabase-status', async (_req, res) => {
     const { checkSupabaseStatus } = await import('../db/supabase-sync.js');
     const status = await checkSupabaseStatus();
     res.json(status);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  } catch (_error) {
+    res.status(500).json({ error: 'Failed to check Supabase status.' });
   }
 });
 
@@ -1132,8 +1400,8 @@ router.post('/supabase-sync', async (_req, res) => {
     const { syncLocalToSupabase } = await import('../db/supabase-sync.js');
     const result = await syncLocalToSupabase();
     res.json(result);
-  } catch (error) {
-    res.status(500).json({ error: error.message });
+  } catch (_error) {
+    res.status(500).json({ error: 'Failed to synchronize with Supabase.' });
   }
 });
 

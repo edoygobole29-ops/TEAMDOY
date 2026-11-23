@@ -23,8 +23,8 @@ const DIETARY_CHART_COLORS = [
 ];
 
 export const AdminPage = ({
-  adminEmail,
-  setAdminEmail,
+  adminToken,
+  onSessionInvalid,
   onOpenMealDetail,
 }) => {
   const [activeTab, setActiveTab] = useState('overview');
@@ -61,28 +61,33 @@ export const AdminPage = ({
   const [actionInput, setActionInput] = useState('');
 
   useEffect(() => {
+    if (!adminToken) return;
     async function checkAuth() {
       try {
         const res = await fetch('/api/admin/auth/me', {
-          headers: adminEmail ? { Authorization: `Bearer ${adminEmail}` } : {},
+          headers: { Authorization: `Bearer ${adminToken}` },
         });
         const data = await res.json();
-        if (data.authenticated && data.user) {
-          setAdminEmail(data.user.email);
+        if (!data.authenticated || !data.user) {
+          if (onSessionInvalid) onSessionInvalid();
         }
       } catch (err) {
         console.error('Auth check error:', err);
       }
     }
     checkAuth();
-  }, [adminEmail, setAdminEmail]);
+  }, [adminToken, onSessionInvalid]);
 
   const fetchVendors = useCallback(async () => {
+    if (!adminToken) return;
     try {
-      const url = adminEmail ? '/api/admin/vendors' : '/api/vendors';
-      const res = await fetch(url, {
-        headers: adminEmail ? { Authorization: `Bearer ${adminEmail}` } : {},
+      const res = await fetch('/api/admin/vendors', {
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        if (onSessionInvalid) onSessionInvalid();
+        return;
+      }
       if (res.ok) {
         const list = await res.json();
         setVendors(list);
@@ -90,18 +95,22 @@ export const AdminPage = ({
     } catch (err) {
       console.error('Failed to load vendors:', err);
     }
-  }, [adminEmail]);
+  }, [adminToken, onSessionInvalid]);
 
   useEffect(() => {
     fetchVendors();
   }, [fetchVendors]);
 
   const fetchDashboard = useCallback(async () => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     try {
       const res = await fetch('/api/admin/dashboard', {
-        headers: { Authorization: `Bearer ${adminEmail}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        if (onSessionInvalid) onSessionInvalid();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setMetrics(data.metrics);
@@ -110,18 +119,22 @@ export const AdminPage = ({
     } catch (err) {
       console.error('Error fetching dashboard:', err);
     }
-  }, [adminEmail]);
+  }, [adminToken, onSessionInvalid]);
 
   const fetchMeals = useCallback(async () => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     try {
       const params = new URLSearchParams();
       if (mealStatusFilter !== 'ALL') params.append('status', mealStatusFilter);
       if (mealSearch.trim()) params.append('search', mealSearch.trim());
 
       const res = await fetch(`/api/admin/meals?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${adminEmail}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        if (onSessionInvalid) onSessionInvalid();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setMeals(data);
@@ -129,17 +142,21 @@ export const AdminPage = ({
     } catch (err) {
       console.error('Error fetching admin meals:', err);
     }
-  }, [adminEmail, mealStatusFilter, mealSearch]);
+  }, [adminToken, mealStatusFilter, mealSearch, onSessionInvalid]);
 
   const fetchReports = useCallback(async () => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     try {
       const params = new URLSearchParams();
       if (reportStatusFilter !== 'ALL') params.append('status', reportStatusFilter);
 
       const res = await fetch(`/api/admin/reports?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${adminEmail}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        if (onSessionInvalid) onSessionInvalid();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setReports(data);
@@ -147,14 +164,18 @@ export const AdminPage = ({
     } catch (err) {
       console.error('Error fetching admin reports:', err);
     }
-  }, [adminEmail, reportStatusFilter]);
+  }, [adminToken, reportStatusFilter, onSessionInvalid]);
 
   const fetchAuditLogs = useCallback(async () => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     try {
       const res = await fetch('/api/admin/audit-logs', {
-        headers: { Authorization: `Bearer ${adminEmail}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
+      if (res.status === 401 || res.status === 403) {
+        if (onSessionInvalid) onSessionInvalid();
+        return;
+      }
       if (res.ok) {
         const data = await res.json();
         setAuditLogs(data);
@@ -162,18 +183,18 @@ export const AdminPage = ({
     } catch (err) {
       console.error('Error fetching audit logs:', err);
     }
-  }, [adminEmail]);
+  }, [adminToken, onSessionInvalid]);
 
   // Initial load so tab counts and overview are ready immediately
   useEffect(() => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     fetchDashboard();
     fetchMeals();
     fetchReports();
-  }, [adminEmail, fetchDashboard, fetchMeals, fetchReports]);
+  }, [adminToken, fetchDashboard, fetchMeals, fetchReports]);
 
   useEffect(() => {
-    if (!adminEmail) return;
+    if (!adminToken) return;
     if (activeTab === 'overview') fetchDashboard();
     if (activeTab === 'meals') {
       fetchMeals();
@@ -181,7 +202,7 @@ export const AdminPage = ({
     }
     if (activeTab === 'reports') fetchReports();
     if (activeTab === 'audit') fetchAuditLogs();
-  }, [activeTab, adminEmail, fetchDashboard, fetchMeals, fetchVendors, fetchReports, fetchAuditLogs]);
+  }, [activeTab, adminToken, fetchDashboard, fetchMeals, fetchVendors, fetchReports, fetchAuditLogs]);
 
   const showBanner = (text, type = 'success') => {
     setBannerMessage({ text, type });
@@ -273,7 +294,7 @@ export const AdminPage = ({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminEmail}`,
+            Authorization: `Bearer ${adminToken}`,
           },
           body: JSON.stringify({ notes: actionInput }),
         });
@@ -288,7 +309,7 @@ export const AdminPage = ({
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminEmail}`,
+            Authorization: `Bearer ${adminToken}`,
           },
           body: JSON.stringify({ reason: actionInput.trim() }),
         });
@@ -298,7 +319,7 @@ export const AdminPage = ({
       } else if (type === 'archive') {
         const res = await fetch(`/api/admin/meals/${meal.id}/archive`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${adminEmail}` },
+          headers: { Authorization: `Bearer ${adminToken}` },
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
@@ -308,7 +329,7 @@ export const AdminPage = ({
       } else if (type === 'delete') {
         const res = await fetch(`/api/admin/meals/${meal.id}`, {
           method: 'DELETE',
-          headers: { Authorization: `Bearer ${adminEmail}` },
+          headers: { Authorization: `Bearer ${adminToken}` },
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
@@ -316,7 +337,7 @@ export const AdminPage = ({
       } else if (type === 'seed-reset') {
         const res = await fetch('/api/admin/seed-reset', {
           method: 'POST',
-          headers: { Authorization: `Bearer ${adminEmail}` },
+          headers: { Authorization: `Bearer ${adminToken}` },
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
@@ -341,7 +362,7 @@ export const AdminPage = ({
     try {
       const res = await fetch(`/api/admin/meals/${meal.id}/reopen`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${adminEmail}` },
+        headers: { Authorization: `Bearer ${adminToken}` },
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
@@ -1007,7 +1028,7 @@ export const AdminPage = ({
         <AdminMealFormModal
           meal={editingMeal}
           vendors={vendors}
-          adminToken={adminEmail || 'edoygobole29@gmail.com'}
+          adminToken={adminToken}
           onClose={() => {
             setShowMealModal(false);
             setEditingMeal(null);
@@ -1032,7 +1053,7 @@ export const AdminPage = ({
       {inspectingReport && (
         <AdminReportModal
           report={inspectingReport}
-          adminToken={adminEmail || 'edoygobole29@gmail.com'}
+          adminToken={adminToken}
           onClose={() => setInspectingReport(null)}
           onSuccess={(updated) => {
             setInspectingReport(null);

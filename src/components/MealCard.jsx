@@ -11,14 +11,26 @@ const LOCAL_MEAL_PHOTO_MAP = [
   { match: 'kebab', src: '/assets/aistudio/Halal_Beef_Kebab_Plate_aa4b1119.jpg' },
 ];
 
+function isSafeImageSrc(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (trimmed.startsWith('/assets/')) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch (_e) {
+    return false;
+  }
+}
+
 function resolveMealImage(meal) {
-  if (meal?.imageUrl && !meal.imageUrl.includes('unsplash.com')) {
-    return meal.imageUrl;
+  if (isSafeImageSrc(meal?.imageUrl) && !meal.imageUrl.includes('unsplash.com')) {
+    return meal.imageUrl.trim();
   }
   const lower = (meal?.name || '').toLowerCase();
   const matched = LOCAL_MEAL_PHOTO_MAP.find((item) => lower.includes(item.match));
   if (matched) return matched.src;
-  return meal?.imageUrl || '';
+  return isSafeImageSrc(meal?.imageUrl) ? meal.imageUrl.trim() : '';
 }
 
 export const MealCard = ({

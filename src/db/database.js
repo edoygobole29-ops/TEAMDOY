@@ -170,6 +170,15 @@ export function initializeDatabase() {
   } catch (_e) {
     // Column already exists
   }
+
+  // Security hygiene: remove any legacy plaintext passwords and non-owner admin rows
+  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'edoygobole29@gmail.com')
+    .trim()
+    .toLowerCase();
+  db.prepare(
+    `UPDATE admins SET passwordHash = NULL WHERE passwordHash IS NOT NULL AND passwordHash NOT LIKE 'scrypt:%'`
+  ).run();
+  db.prepare(`DELETE FROM admins WHERE LOWER(email) != ?`).run(ownerEmail);
 }
 
 // Helper functions for API controllers

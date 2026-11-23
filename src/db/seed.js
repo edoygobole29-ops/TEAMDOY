@@ -88,8 +88,19 @@ export function seedDatabase(force = false) {
     return;
   }
 
-  // Clear tables if force seeding
+  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'edoygobole29@gmail.com')
+    .trim()
+    .toLowerCase();
+
+  let preservedPasswordHash = null;
   if (force) {
+    const existingOwner = db
+      .prepare(`SELECT passwordHash FROM admins WHERE LOWER(email) = ?`)
+      .get(ownerEmail);
+    if (existingOwner?.passwordHash && existingOwner.passwordHash.startsWith('scrypt:')) {
+      preservedPasswordHash = existingOwner.passwordHash;
+    }
+
     db.exec(`
       DELETE FROM meal_choices;
       DELETE FROM meal_reports;
@@ -108,31 +119,21 @@ export function seedDatabase(force = false) {
 
   const now = new Date().toISOString();
 
-  // 1. Seed Administrators (Allowlist with secure default credential)
+  // 1. Seed Authorized System Owner (no hardcoded plaintext password)
   const insertAdmin = db.prepare(`
     INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt)
     VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
 
   const admin1Id = 'admin-user-edoy';
-  const admin2Id = 'admin-sorsu-verifier';
-  const defaultPassword = 'verifier2026';
+  const admin2Id = admin1Id;
 
   insertAdmin.run(
     admin1Id,
-    'edoygobole29@gmail.com',
+    ownerEmail,
     'Edoy (Authorized Verifier)',
-    defaultPassword,
+    preservedPasswordHash,
     'admin',
-    now,
-    now
-  );
-  insertAdmin.run(
-    admin2Id,
-    'verifier.bulan@sorsu.edu.ph',
-    'SorsU CICT Food Committee Verifier',
-    defaultPassword,
-    'verifier',
     now,
     now
   );

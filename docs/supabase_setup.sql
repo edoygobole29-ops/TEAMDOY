@@ -193,9 +193,9 @@ CREATE POLICY "Public can record meal choices"
 ON public.meal_choices FOR INSERT 
 WITH CHECK (true);
 
--- 5. Service role / Authorized Admin full access
+-- 5. Service role / Authorized Owner full access
 DROP POLICY IF EXISTS "Admins have full access to meals" ON public.meals;
 CREATE POLICY "Admins have full access to meals" 
 ON public.meals FOR ALL 
-USING (auth.jwt() ->> 'email' IN ('edoygobole29@gmail.com', 'verifier.bulan@sorsu.edu.ph', 'admin@sorsu.edu.ph'))
-WITH CHECK (auth.jwt() ->> 'email' IN ('edoygobole29@gmail.com', 'verifier.bulan@sorsu.edu.ph', 'admin@sorsu.edu.ph'));
+USING (LOWER(auth.jwt() ->> 'email') = 'edoygobole29@gmail.com')
+WITH CHECK (LOWER(auth.jwt() ->> 'email') = 'edoygobole29@gmail.com');

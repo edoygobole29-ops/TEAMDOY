@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import heroCampusBackdrop from '../assets/images/hero_campus_backdrop_1795412603793.jpg';
 import { MealCard } from './MealCard.jsx';
 import { VerificationExplainer } from './VerificationExplainer.jsx';
 
@@ -10,6 +11,7 @@ export const HomePage = ({
   const [searchInput, setSearchInput] = useState('');
   const [featuredMeals, setFeaturedMeals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [heroImgError, setHeroImgError] = useState(false);
 
   useEffect(() => {
     async function loadFeatured() {
@@ -40,9 +42,30 @@ export const HomePage = ({
   return (
     <div className="space-y-12 pb-16">
       {/* Hero Section */}
-      <section className="pt-10 sm:pt-14 pb-12 sm:pb-16 bg-gradient-to-b from-[#E9F7F0] via-[#F4FBF7] to-[#F8F9F8] border-b border-stone-200/70">
-        <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-5">
-          <div className="inline-flex items-center px-4 py-1.5 rounded-full bg-[#D1FAE5] text-[#065F46] text-xs font-semibold">
+      <section className="relative overflow-hidden pt-10 sm:pt-14 pb-12 sm:pb-16 bg-gradient-to-b from-[#E9F7F0] via-[#F4FBF7] to-[#F8F9F8] border-b border-stone-200/70">
+        {!heroImgError && (
+          <img
+            src={heroCampusBackdrop}
+            alt=""
+            aria-hidden="true"
+            referrerPolicy="no-referrer"
+            onError={() => setHeroImgError(true)}
+            className="pointer-events-none absolute inset-0 w-full h-full object-cover object-center select-none"
+          />
+        )}
+
+        {/* Balanced mint-ivory readability scrim over the food backdrop */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#E9F7F0]/70 via-[#F4FBF7]/65 to-[#F8F9F8]/88 backdrop-blur-[1px]"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(244,251,247,0.88)_0%,rgba(244,251,247,0.52)_55%,rgba(233,247,240,0.22)_100%)]"
+        />
+
+        <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-5">
+          <div className="inline-flex items-center px-4 py-1.5 rounded-full bg-[#D1FAE5]/95 text-[#065F46] text-xs font-semibold shadow-2xs border border-emerald-200/70">
             Sorsogon State University • Bulan Campus
           </div>
 
@@ -50,7 +73,7 @@ export const HomePage = ({
             Discover Affordable, Verified Meals Suited to Your Dietary Needs.
           </h1>
 
-          <p className="max-w-xl mx-auto text-sm sm:text-base text-stone-600 leading-relaxed">
+          <p className="max-w-xl mx-auto text-sm sm:text-base text-stone-700 font-medium leading-relaxed">
             Never guess what is in your campus food again. Browse verified ingredients, allergens, and dietary classifications from stalls across Bulan Campus with prices starting at ₱25.
           </p>
 
@@ -61,7 +84,7 @@ export const HomePage = ({
                 e.preventDefault();
                 onNavigateToBrowse(searchInput);
               }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-0 rounded-2xl bg-white border border-stone-200 shadow-xs focus-within:ring-2 focus-within:ring-emerald-500 p-1.5"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-0 rounded-2xl bg-white/95 border border-stone-200 shadow-md shadow-emerald-950/5 focus-within:ring-2 focus-within:ring-emerald-500 p-1.5"
             >
               <input
                 type="text"
@@ -81,7 +104,7 @@ export const HomePage = ({
 
           {/* Quick Dietary Access */}
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-            <span className="text-xs text-stone-500 font-medium mr-1">
+            <span className="text-xs text-stone-700 font-semibold mr-1">
               Quick Dietary Access:
             </span>
             {quickDietary.map((d) => (
@@ -89,7 +112,7 @@ export const HomePage = ({
                 key={d.label}
                 type="button"
                 onClick={() => onNavigateToBrowse('', d.query)}
-                className="px-3.5 py-1 rounded-full bg-white hover:bg-emerald-50 border border-stone-200 hover:border-emerald-300 text-xs font-medium text-stone-700 hover:text-emerald-800 transition shadow-2xs whitespace-nowrap"
+                className="px-3.5 py-1 rounded-full bg-white/95 hover:bg-emerald-50 border border-stone-200 hover:border-emerald-300 text-xs font-medium text-stone-700 hover:text-emerald-800 transition shadow-2xs whitespace-nowrap"
               >
                 {d.label}
               </button>

@@ -21,9 +21,26 @@ function checkRateLimit(ip, limit = 15, windowMs = 60000) {
   return true;
 }
 
+const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
+function isValidId(value) {
+  return typeof value === 'string' && VALID_ID_REGEX.test(value);
+}
+
+function escapeLikePattern(value) {
+  return String(value).replace(/[\\%_]/g, '\\$&');
+}
+
+const SORT_SQL_MAP = Object.freeze({
+  newest: 'm.createdAt DESC',
+  price_asc: 'm.price ASC',
+  price_desc: 'm.price DESC',
+  name_asc: 'm.name ASC',
+  most_chosen: 'choiceCount DESC, m.createdAt DESC',
+});
+
 /**
  * GET /api/meals
- * Public directory listing - ENFORCES VERIFIED STATUS ONLY
+ * Public directory listing - ENFORCES VERIFIED STATUS ONLY & PARAMETERIZED QUERIES
  */
 router.get('/meals', (req, res) => {
   try {
@@ -36,62 +53,71 @@ router.get('/meals', (req, res) => {
       limit = '9',
     } = req.query;
 
-    const pageNum = Math.max(1, parseInt(page) || 1);
-    const limitNum = Math.max(1, Math.min(50, parseInt(limit) || 9));
+    // Reject HTTP parameter pollution (arrays/objects)
+    if (
+      typeof search !== 'string' ||
+      typeof dietary !== 'string' ||
+      typeof sort !== 'string' ||
+      typeof page !== 'string' ||
+      typeof limit !== 'string'
+    ) {
+      return res.status(400).json({ error: 'Invalid query parameter types.' });
+    }
+
+    const pageNum = Math.max(1, Math.min(1000, parseInt(page, 10) || 1));
+    const limitNum = Math.max(1, Math.min(50, parseInt(limit, 10) || 9));
     const offset = (pageNum - 1) * limitNum;
 
     // Base query: Strictly VERIFIED only
-    let whereClauses = ["m.status = 'VERIFIED'"];
+    const whereClauses = ["m.status = 'VERIFIED'"];
     const params = [];
 
-    // Search filter
-    if (search && typeof search === 'string' && search.trim().length > 0) {
-      const term = `%${search.trim().toLowerCase()}%`;
+    // Search filter (length-capped, wildcard-escaped, strictly parameterized)
+    const trimmedSearch = search.trim().slice(0, 120);
+    if (trimmedSearch.length > 0) {
+      const term = `%${escapeLikePattern(trimmedSearch.toLowerCase())}%`;
       whereClauses.push(
-        `(LOWER(m.name) LIKE ? OR LOWER(m.description) LIKE ? OR LOWER(v.name) LIKE ? OR LOWER(v.location) LIKE ?)`
+        `(LOWER(m.name) LIKE ? ESCAPE '\\' OR LOWER(m.description) LIKE ? ESCAPE '\\' OR LOWER(v.name) LIKE ? ESCAPE '\\' OR LOWER(v.location) LIKE ? ESCAPE '\\')`
       );
       params.push(term, term, term, term);
     }
 
     // Max price filter
     if (maxPrice !== undefined && maxPrice !== '') {
+      if (typeof maxPrice !== 'string') {
+        return res.status(400).json({ error: 'Invalid maxPrice parameter.' });
+      }
       const priceVal = parseFloat(maxPrice);
-      if (!isNaN(priceVal) && priceVal >= 0) {
+      if (Number.isFinite(priceVal) && priceVal >= 0 && priceVal <= 100000) {
         whereClauses.push('m.price <= ?');
         params.push(priceVal);
       }
     }
 
-    // Dietary filter
-    let dietaryList = [];
-    if (dietary && typeof dietary === 'string') {
-      dietaryList = dietary
-        .split(',')
-        .map((d) => d.trim())
-        .filter(Boolean);
-    }
+    // Dietary filter (capped & parameterized)
+    const dietaryList = dietary
+      .split(',')
+      .map((d) => d.trim().slice(0, 60))
+      .filter(Boolean)
+      .slice(0, 10);
 
-    if (dietaryList.length > 0) {
-      for (const dietName of dietaryList) {
-        whereClauses.push(`
-          EXISTS (
-            SELECT 1 FROM meal_dietary_restrictions mdr
-            JOIN dietary_restrictions dr ON mdr.dietaryId = dr.id
-            WHERE mdr.mealId = m.id AND mdr.isVerified = 1 AND LOWER(dr.name) = ?
-          )
-        `);
-        params.push(dietName.toLowerCase());
-      }
+    for (const dietName of dietaryList) {
+      whereClauses.push(`
+        EXISTS (
+          SELECT 1 FROM meal_dietary_restrictions mdr
+          JOIN dietary_restrictions dr ON mdr.dietaryId = dr.id
+          WHERE mdr.mealId = m.id AND mdr.isVerified = 1 AND LOWER(dr.name) = ?
+        )
+      `);
+      params.push(dietName.toLowerCase());
     }
 
     const whereSql = whereClauses.join(' AND ');
 
-    // Sorting
-    let orderBySql = 'm.createdAt DESC';
-    if (sort === 'price_asc') orderBySql = 'm.price ASC';
-    else if (sort === 'price_desc') orderBySql = 'm.price DESC';
-    else if (sort === 'name_asc') orderBySql = 'm.name ASC';
-    else if (sort === 'most_chosen') orderBySql = 'choiceCount DESC, m.createdAt DESC';
+    // Strict allowlist mapping for ORDER BY
+    const orderBySql = Object.prototype.hasOwnProperty.call(SORT_SQL_MAP, sort)
+      ? SORT_SQL_MAP[sort]
+      : SORT_SQL_MAP.newest;
 
     // Count query
     const countSql = `
@@ -178,8 +204,11 @@ router.get('/meals', (req, res) => {
 router.get('/meals/:id', (req, res) => {
   try {
     const { id } = req.params;
-    const meal = getMealDetails(id);
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
 
+    const meal = getMealDetails(id);
     if (!meal || meal.status !== 'VERIFIED') {
       return res.status(404).json({
         error:
@@ -206,7 +235,15 @@ router.post('/meals/:id/choices', (req, res) => {
 
   try {
     const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
+
     const { dedupToken } = req.body || {};
+    const safeDedupToken =
+      typeof dedupToken === 'string' && dedupToken.trim().length > 0
+        ? dedupToken.trim().slice(0, 100)
+        : null;
 
     // Validate meal exists and is VERIFIED
     const meal = db
@@ -220,13 +257,13 @@ router.post('/meals/:id/choices', (req, res) => {
     }
 
     // Deduplication check
-    if (dedupToken && typeof dedupToken === 'string') {
+    if (safeDedupToken) {
       const recent = db
         .prepare(
           `SELECT id FROM meal_choices 
            WHERE mealId = ? AND dedupToken = ? AND datetime(createdAt) > datetime('now', '-2 hours')`
         )
-        .get(id, dedupToken);
+        .get(id, safeDedupToken);
 
       if (recent) {
         const countRow = db
@@ -246,7 +283,7 @@ router.post('/meals/:id/choices', (req, res) => {
 
     db.prepare(
       `INSERT INTO meal_choices (id, mealId, dedupToken, createdAt) VALUES (?, ?, ?, ?)`
-    ).run(choiceId, id, dedupToken || null, now);
+    ).run(choiceId, id, safeDedupToken, now);
 
     const countRow = db
       .prepare(`SELECT COUNT(*) as count FROM meal_choices WHERE mealId = ?`)
@@ -276,7 +313,11 @@ router.post('/meals/:id/reports', (req, res) => {
 
   try {
     const { id } = req.params;
-    const { category, description, optionalContact } = req.body;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
+
+    const { category, description, optionalContact } = req.body || {};
 
     const meal = db
       .prepare(`SELECT id, name, status FROM meals WHERE id = ?`)
@@ -295,7 +336,7 @@ router.post('/meals/:id/reports', (req, res) => {
       'Other',
     ];
 
-    if (!category || !validCategories.includes(category)) {
+    if (!category || typeof category !== 'string' || !validCategories.includes(category)) {
       return res.status(400).json({
         error: `Invalid report category. Must be one of: ${validCategories.join(', ')}`,
       });
@@ -313,10 +354,12 @@ router.post('/meals/:id/reports', (req, res) => {
       });
     }
 
-    if (optionalContact && typeof optionalContact === 'string' && optionalContact.length > 100) {
-      return res.status(400).json({
-        error: 'Contact details exceed maximum allowed length (100 characters).',
-      });
+    if (optionalContact !== undefined && optionalContact !== null) {
+      if (typeof optionalContact !== 'string' || optionalContact.length > 100) {
+        return res.status(400).json({
+          error: 'Contact details exceed maximum allowed length (100 characters).',
+        });
+      }
     }
 
     const randomSuffix = Math.random().toString(36).substring(2, 6).toUpperCase();
@@ -361,7 +404,7 @@ router.get('/dietary-restrictions', (_req, res) => {
       .prepare(`SELECT * FROM dietary_restrictions ORDER BY name ASC`)
       .all();
     res.json(list);
-  } catch (error) {
+  } catch (_error) {
     res.status(500).json({ error: 'Failed to fetch dietary restrictions.' });
   }
 });
@@ -375,7 +418,7 @@ router.get('/allergens', (_req, res) => {
       .prepare(`SELECT * FROM allergens ORDER BY name ASC`)
       .all();
     res.json(list);
-  } catch (error) {
+  } catch (_error) {
     res.status(500).json({ error: 'Failed to fetch allergens.' });
   }
 });
@@ -389,14 +432,13 @@ router.get('/vendors', (_req, res) => {
       .prepare(`SELECT * FROM vendors ORDER BY name ASC`)
       .all();
     res.json(list);
-  } catch (error) {
+  } catch (_error) {
     res.status(500).json({ error: 'Failed to fetch campus food vendors.' });
   }
 });
 
 /**
  * GET /api/system/deployment-info
- * Returns system architecture status as defined in deployment-diagram-supabase
  */
 router.get('/system/deployment-info', (_req, res) => {
   res.json({
@@ -406,12 +448,17 @@ router.get('/system/deployment-info', (_req, res) => {
     identityProvider: 'Google Identity (OpenID Connect)',
     connectionType: 'SQL over TCP (pooled connection)',
     diagramUrl: '/assets/aistudio/deployment-diagram-supabase_0225f294.svg',
-    isSupabaseConfigured: !!(process.env.SUPABASE_URL || process.env.SUPABASE_DB_URL || process.env.DATABASE_URL),
-    mode: process.env.SUPABASE_DB_URL || process.env.DATABASE_URL
-      ? 'supabase_pool'
-      : process.env.SUPABASE_URL
-      ? 'supabase_api'
-      : 'local_sqlite_fallback',
+    isSupabaseConfigured: !!(
+      process.env.SUPABASE_URL ||
+      process.env.SUPABASE_DB_URL ||
+      process.env.DATABASE_URL
+    ),
+    mode:
+      process.env.SUPABASE_DB_URL || process.env.DATABASE_URL
+        ? 'supabase_pool'
+        : process.env.SUPABASE_URL
+        ? 'supabase_api'
+        : 'local_sqlite_fallback',
   });
 });
 
