@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, AlertCircle } from 'lucide-react';
+import { parseJsonResponse } from '../utils/safeFetchJson.js';
 
 export const AdminReportModal = ({
   report,
@@ -31,9 +32,9 @@ export const AdminReportModal = ({
         }),
       });
 
-      const data = await res.json();
+      const { data } = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to update report.');
+        throw new Error(data?.error || 'Failed to update report.');
       }
 
       onSuccess(data);

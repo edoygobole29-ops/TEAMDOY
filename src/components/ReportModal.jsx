@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { X, AlertCircle, CheckCircle } from 'lucide-react';
+import { parseJsonResponse } from '../utils/safeFetchJson.js';
 
 const REPORT_CATEGORIES = [
   'Incorrect ingredients',
@@ -41,12 +42,12 @@ export const ReportModal = ({ meal, onClose }) => {
         }),
       });
 
-      const data = await res.json();
+      const { data } = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to submit report');
+        throw new Error(data?.error || 'Failed to submit report');
       }
 
-      setSuccessReference(data.referenceCode);
+      setSuccessReference(data?.referenceCode);
     } catch (err) {
       setError(err.message || 'An unexpected error occurred.');
     } finally {

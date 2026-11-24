@@ -3,7 +3,7 @@ import { db } from '../db/database.js';
 
 // Single authorized owner for Admin Dashboard access
 export const PRIMARY_ADMIN_EMAIL = (
-  process.env.ADMIN_ALLOWED_EMAIL || 'edoygobole29@gmail.com'
+  process.env.ADMIN_ALLOWED_EMAIL || 'adminverifier@sorsu.com'
 )
   .trim()
   .toLowerCase();

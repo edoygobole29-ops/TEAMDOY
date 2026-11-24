@@ -88,7 +88,7 @@ export function seedDatabase(force = false) {
     return;
   }
 
-  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'edoygobole29@gmail.com')
+  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'adminverifier@sorsu.com')
     .trim()
     .toLowerCase();
 
@@ -131,7 +131,7 @@ export function seedDatabase(force = false) {
   insertAdmin.run(
     admin1Id,
     ownerEmail,
-    'Edoy (Authorized Verifier)',
+    'Authorized Verifier',
     preservedPasswordHash,
     'admin',
     now,
@@ -520,7 +520,7 @@ export function seedDatabase(force = false) {
   // 7. Seed Admin Audit Logs
   logAdminAction(
     admin1Id,
-    'edoygobole29@gmail.com',
+    ownerEmail,
     'VERIFY_MEAL',
     'MEAL',
     'meal-1',
@@ -529,7 +529,7 @@ export function seedDatabase(force = false) {
 
   logAdminAction(
     admin1Id,
-    'edoygobole29@gmail.com',
+    ownerEmail,
     'FLAG_MEAL',
     'MEAL',
     'meal-flagged-1',

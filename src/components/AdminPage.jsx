@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { AdminMealFormModal } from './AdminMealFormModal.jsx';
 import { AdminReportModal } from './AdminReportModal.jsx';
 import { X } from 'lucide-react';
+import { fetchJsonWithRetry, parseJsonResponse } from '../utils/safeFetchJson.js';
 import {
   BarChart,
   Bar,
@@ -64,11 +65,10 @@ export const AdminPage = ({
     if (!adminToken) return;
     async function checkAuth() {
       try {
-        const res = await fetch('/api/admin/auth/me', {
+        const { res, data } = await fetchJsonWithRetry('/api/admin/auth/me', {
           headers: { Authorization: `Bearer ${adminToken}` },
         });
-        const data = await res.json();
-        if (!data.authenticated || !data.user) {
+        if (res.ok && data && (!data.authenticated || !data.user)) {
           if (onSessionInvalid) onSessionInvalid();
         }
       } catch (err) {
@@ -81,16 +81,15 @@ export const AdminPage = ({
   const fetchVendors = useCallback(async () => {
     if (!adminToken) return;
     try {
-      const res = await fetch('/api/admin/vendors', {
+      const { res, data } = await fetchJsonWithRetry('/api/admin/vendors', {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       if (res.status === 401 || res.status === 403) {
         if (onSessionInvalid) onSessionInvalid();
         return;
       }
-      if (res.ok) {
-        const list = await res.json();
-        setVendors(list);
+      if (res.ok && data) {
+        setVendors(data);
       }
     } catch (err) {
       console.error('Failed to load vendors:', err);
@@ -104,15 +103,14 @@ export const AdminPage = ({
   const fetchDashboard = useCallback(async () => {
     if (!adminToken) return;
     try {
-      const res = await fetch('/api/admin/dashboard', {
+      const { res, data } = await fetchJsonWithRetry('/api/admin/dashboard', {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       if (res.status === 401 || res.status === 403) {
         if (onSessionInvalid) onSessionInvalid();
         return;
       }
-      if (res.ok) {
-        const data = await res.json();
+      if (res.ok && data) {
         setMetrics(data.metrics);
         setChartData(data.charts);
       }
@@ -128,15 +126,14 @@ export const AdminPage = ({
       if (mealStatusFilter !== 'ALL') params.append('status', mealStatusFilter);
       if (mealSearch.trim()) params.append('search', mealSearch.trim());
 
-      const res = await fetch(`/api/admin/meals?${params.toString()}`, {
+      const { res, data } = await fetchJsonWithRetry(`/api/admin/meals?${params.toString()}`, {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       if (res.status === 401 || res.status === 403) {
         if (onSessionInvalid) onSessionInvalid();
         return;
       }
-      if (res.ok) {
-        const data = await res.json();
+      if (res.ok && data) {
         setMeals(data);
       }
     } catch (err) {
@@ -150,15 +147,14 @@ export const AdminPage = ({
       const params = new URLSearchParams();
       if (reportStatusFilter !== 'ALL') params.append('status', reportStatusFilter);
 
-      const res = await fetch(`/api/admin/reports?${params.toString()}`, {
+      const { res, data } = await fetchJsonWithRetry(`/api/admin/reports?${params.toString()}`, {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       if (res.status === 401 || res.status === 403) {
         if (onSessionInvalid) onSessionInvalid();
         return;
       }
-      if (res.ok) {
-        const data = await res.json();
+      if (res.ok && data) {
         setReports(data);
       }
     } catch (err) {
@@ -169,15 +165,14 @@ export const AdminPage = ({
   const fetchAuditLogs = useCallback(async () => {
     if (!adminToken) return;
     try {
-      const res = await fetch('/api/admin/audit-logs', {
+      const { res, data } = await fetchJsonWithRetry('/api/admin/audit-logs', {
         headers: { Authorization: `Bearer ${adminToken}` },
       });
       if (res.status === 401 || res.status === 403) {
         if (onSessionInvalid) onSessionInvalid();
         return;
       }
-      if (res.ok) {
-        const data = await res.json();
+      if (res.ok && data) {
         setAuditLogs(data);
       }
     } catch (err) {
@@ -298,8 +293,8 @@ export const AdminPage = ({
           },
           body: JSON.stringify({ notes: actionInput }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const { data } = await parseJsonResponse(res);
+        if (!res.ok) throw new Error(data?.error || 'Failed to verify meal.');
         showBanner(`Successfully verified "${meal.name}". Published to public directory.`);
       } else if (type === 'flag') {
         if (!actionInput.trim()) {
@@ -313,16 +308,16 @@ export const AdminPage = ({
           },
           body: JSON.stringify({ reason: actionInput.trim() }),
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const { data } = await parseJsonResponse(res);
+        if (!res.ok) throw new Error(data?.error || 'Failed to flag meal.');
         showBanner(`"${meal.name}" has been FLAGGED and withdrawn from the public directory.`);
       } else if (type === 'archive') {
         const res = await fetch(`/api/admin/meals/${meal.id}/archive`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${adminToken}` },
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const { data } = await parseJsonResponse(res);
+        if (!res.ok) throw new Error(data?.error || 'Failed to archive meal.');
         showBanner(`"${meal.name}" archived.`);
         setShowMealModal(false);
         setEditingMeal(null);
@@ -331,16 +326,16 @@ export const AdminPage = ({
           method: 'DELETE',
           headers: { Authorization: `Bearer ${adminToken}` },
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const { data } = await parseJsonResponse(res);
+        if (!res.ok) throw new Error(data?.error || 'Failed to delete meal.');
         showBanner(`"${meal.name}" deleted.`);
       } else if (type === 'seed-reset') {
         const res = await fetch('/api/admin/seed-reset', {
           method: 'POST',
           headers: { Authorization: `Bearer ${adminToken}` },
         });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error);
+        const { data } = await parseJsonResponse(res);
+        if (!res.ok) throw new Error(data?.error || 'Failed to reset database.');
         showBanner('Database reset successfully to clean sample seed state.');
       }
 
@@ -364,8 +359,8 @@ export const AdminPage = ({
         method: 'POST',
         headers: { Authorization: `Bearer ${adminToken}` },
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
+      const { data } = await parseJsonResponse(res);
+      if (!res.ok) throw new Error(data?.error || 'Failed to reopen meal.');
 
       showBanner(`"${meal.name}" reopened as DRAFT. Ready for review.`);
       fetchMeals();

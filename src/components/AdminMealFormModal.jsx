@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { X, AlertCircle } from 'lucide-react';
+import { parseJsonResponse } from '../utils/safeFetchJson.js';
 
 const AVAILABLE_DIETARY = [
   'Halal',
@@ -124,9 +125,9 @@ export const AdminMealFormModal = ({
           location: newStallLocation.trim() || 'SSU Bulan Campus',
         }),
       });
-      const data = await res.json();
+      const { data } = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to add new campus stall.');
+        throw new Error(data?.error || 'Failed to add new campus stall.');
       }
       if (onVendorCreated) {
         onVendorCreated(data);
@@ -210,9 +211,9 @@ export const AdminMealFormModal = ({
         body: JSON.stringify(payload),
       });
 
-      const data = await res.json();
+      const { data } = await parseJsonResponse(res);
       if (!res.ok) {
-        throw new Error(data.error || 'Failed to save meal listing.');
+        throw new Error(data?.error || 'Failed to save meal listing.');
       }
 
       onSuccess(data);

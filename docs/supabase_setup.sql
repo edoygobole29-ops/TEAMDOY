@@ -197,5 +197,5 @@ WITH CHECK (true);
 DROP POLICY IF EXISTS "Admins have full access to meals" ON public.meals;
 CREATE POLICY "Admins have full access to meals" 
 ON public.meals FOR ALL 
-USING (LOWER(auth.jwt() ->> 'email') = 'edoygobole29@gmail.com')
-WITH CHECK (LOWER(auth.jwt() ->> 'email') = 'edoygobole29@gmail.com');
+USING (LOWER(auth.jwt() ->> 'email') = 'adminverifier@sorsu.com')
+WITH CHECK (LOWER(auth.jwt() ->> 'email') = 'adminverifier@sorsu.com');

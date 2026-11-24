@@ -7,10 +7,30 @@
 -- 1. SEED INITIAL DATA (Admins, Vendors, Dietary, Allergens, Meals)
 -- ------------------------------------------------------------------------------
 
--- 1a. Authorized Owner / Admin
+-- 1a. Authorized Owner / Admin (and clean up legacy admin rows)
 INSERT INTO public.admins (id, email, display_name, password_hash, role) VALUES
-('admin-user-edoy', 'edoygobole29@gmail.com', 'Edoy (Authorized Verifier)', NULL, 'admin')
-ON CONFLICT (id) DO NOTHING;
+('admin-user-edoy', 'adminverifier@sorsu.com', 'Authorized Verifier', NULL, 'admin')
+ON CONFLICT (id) DO UPDATE SET
+    email = EXCLUDED.email,
+    display_name = EXCLUDED.display_name,
+    password_hash = NULL,
+    role = EXCLUDED.role,
+    updated_at = NOW();
+
+UPDATE public.meals SET verified_by_admin_id = 'admin-user-edoy'
+WHERE verified_by_admin_id IN ('admin-sorsu-main', 'admin-sorsu-verifier');
+
+UPDATE public.meal_dietary_restrictions SET verified_by_admin_id = 'admin-user-edoy'
+WHERE verified_by_admin_id IN ('admin-sorsu-main', 'admin-sorsu-verifier');
+
+UPDATE public.meal_reports SET resolved_by_admin_id = 'admin-user-edoy'
+WHERE resolved_by_admin_id IN ('admin-sorsu-main', 'admin-sorsu-verifier');
+
+UPDATE public.admin_audit_logs SET admin_id = 'admin-user-edoy'
+WHERE admin_id IN ('admin-sorsu-main', 'admin-sorsu-verifier');
+
+DELETE FROM public.admins
+WHERE id IN ('admin-sorsu-main', 'admin-sorsu-verifier');
 
 -- 1b. Campus Food Vendors
 INSERT INTO public.vendors (id, name, location, description, contact_phone) VALUES
@@ -69,7 +89,7 @@ INSERT INTO public.meals (
     '/assets/aistudio/Crispy_Tokwa_Bites_with_Calamansi-Glaze_6a6dbc15.jpg',
     'VERIFIED',
     'Biglang Liko stall inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
-    'admin-sorsu-verifier', '2026-10-18T14:15:00Z',
+    'admin-user-edoy', '2026-10-18T14:15:00Z',
     'Contains Soy. Fryer oil is reserved exclusively for tofu and vegetable lumpia.', 1
 ),
 (
@@ -91,7 +111,7 @@ INSERT INTO public.meals (
     '/assets/aistudio/Laing_na_Dahon_ng_Gabi__Pure_Coconut_Milk__d687dea6.jpg',
     'VERIFIED',
     'Checked ingredients batch at School Canteen. Vendor verified no bagoong (alamang) or dried fish used.',
-    'admin-sorsu-verifier', '2026-10-22T08:45:00Z',
+    'admin-user-edoy', '2026-10-22T08:45:00Z',
     'Natural rich coconut milk. No crustacean products.', 1
 ),
 (
@@ -113,7 +133,7 @@ INSERT INTO public.meals (
     '/assets/aistudio/Vegetable_Bihon_Guisado_ccc7febd.jpg',
     'VERIFIED',
     'Ingredients verified at School Canteen. Rice vermicelli noodles checked for 100% rice flour purity.',
-    'admin-sorsu-verifier', '2026-10-24T10:00:00Z',
+    'admin-user-edoy', '2026-10-24T10:00:00Z',
     'Cooked on a clean wok with vegetable oil. Free of egg and dairy.', 1
 ),
 (
@@ -158,12 +178,12 @@ INSERT INTO public.meal_dietary_restrictions (meal_id, dietary_id, verified_by_a
 ('meal-1', 'diet-gluten-free', 'admin-user-edoy', 'No wheat/soy sauce', 1),
 ('meal-1', 'diet-lactose-free', 'admin-user-edoy', 'No dairy', 1),
 ('meal-1', 'diet-nut-free', 'admin-user-edoy', 'No nuts', 1),
-('meal-2', 'diet-vegan', 'admin-sorsu-verifier', 'Verified plant-based', 1),
-('meal-2', 'diet-gluten-free', 'admin-sorsu-verifier', 'Uses tamari', 1),
+('meal-2', 'diet-vegan', 'admin-user-edoy', 'Verified plant-based', 1),
+('meal-2', 'diet-gluten-free', 'admin-user-edoy', 'Uses tamari', 1),
 ('meal-3', 'diet-halal', 'admin-user-edoy', 'Halal poultry verified', 1),
 ('meal-3', 'diet-gluten-free', 'admin-user-edoy', 'No wheat marinade', 1),
-('meal-4', 'diet-vegan', 'admin-sorsu-verifier', 'Pure gata base', 1),
-('meal-4', 'diet-halal', 'admin-sorsu-verifier', 'No pork/alcohol', 1),
+('meal-4', 'diet-vegan', 'admin-user-edoy', 'Pure gata base', 1),
+('meal-4', 'diet-halal', 'admin-user-edoy', 'No pork/alcohol', 1),
 ('meal-5', 'diet-vegan', 'admin-user-edoy', 'Pure rice & ginger', 1),
 ('meal-5', 'diet-halal', 'admin-user-edoy', 'Halal compliant', 1)
 ON CONFLICT (meal_id, dietary_id) DO NOTHING;
@@ -271,7 +291,7 @@ WHERE id = 'meal-2';
 INSERT INTO public.admin_audit_logs (admin_id, admin_email, action, entity_type, entity_id, change_details)
 VALUES (
     'admin-user-edoy',
-    'edoygobole29@gmail.com',
+    'adminverifier@sorsu.com',
     'FLAG_MEAL',
     'MEAL',
     'meal-2',

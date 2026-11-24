@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { MealCard } from './MealCard.jsx';
 import { X, SlidersHorizontal, AlertCircle } from 'lucide-react';
+import { fetchJsonWithRetry } from '../utils/safeFetchJson.js';
 
 const DIETARY_OPTIONS = [
   'Halal',
@@ -46,11 +47,10 @@ export const BrowseMealsPage = ({
       params.append('page', String(page));
       params.append('limit', String(limit));
 
-      const res = await fetch(`/api/meals?${params.toString()}`);
-      if (!res.ok) {
+      const { res, data } = await fetchJsonWithRetry(`/api/meals?${params.toString()}`);
+      if (!res.ok || !data) {
         throw new Error('Failed to load verified meal listings.');
       }
-      const data = await res.json();
       setMeals(data.items || []);
       setTotal(data.total || 0);
       setTotalPages(data.totalPages || 1);

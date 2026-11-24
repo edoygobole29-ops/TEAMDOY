@@ -20,20 +20,39 @@ import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
 
 const router = Router();
 
-// Brute-force protection for authentication endpoints
+// Brute-force protection for authentication endpoints (keyed by IP + target email)
 const authAttemptsMap = new Map();
-function checkAuthRateLimit(ip, limit = 10, windowMs = 15 * 60 * 1000) {
+function getAuthRateKey(req, scope, email = '') {
+  const forwarded = req.headers['x-forwarded-for'];
+  const clientIp =
+    (typeof forwarded === 'string' && forwarded.split(',')[0].trim()) ||
+    req.ip ||
+    'anonymous';
+  const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  return `${scope}:${clientIp}:${normalizedEmail}`;
+}
+
+function isAuthRateLimited(key, limit = 20, windowMs = 5 * 60 * 1000) {
   const now = Date.now();
-  const record = authAttemptsMap.get(ip);
+  const record = authAttemptsMap.get(key);
   if (!record || now > record.resetTime) {
-    authAttemptsMap.set(ip, { count: 1, resetTime: now + windowMs });
-    return true;
-  }
-  if (record.count >= limit) {
     return false;
   }
-  record.count++;
-  return true;
+  return record.count >= limit;
+}
+
+function recordFailedAuthAttempt(key, windowMs = 5 * 60 * 1000) {
+  const now = Date.now();
+  const record = authAttemptsMap.get(key);
+  if (!record || now > record.resetTime) {
+    authAttemptsMap.set(key, { count: 1, resetTime: now + windowMs });
+    return;
+  }
+  record.count += 1;
+}
+
+function clearAuthRateLimit(key) {
+  authAttemptsMap.delete(key);
 }
 
 const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -124,8 +143,11 @@ router.get('/auth/me', (req, res) => {
  * One-time first-run owner password setup (locks automatically once claimed or when env passcode is configured)
  */
 router.post('/auth/setup', (req, res) => {
-  const ip = req.ip || 'anonymous';
-  if (!checkAuthRateLimit(`setup:${ip}`, 10, 15 * 60 * 1000)) {
+  const { email, password } = req.body || {};
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const rateKey = getAuthRateKey(req, 'setup', cleanEmail);
+
+  if (isAuthRateLimited(rateKey)) {
     return res.status(429).json({
       error: 'Too many setup attempts. Please wait a few minutes before trying again.',
     });
@@ -144,21 +166,22 @@ router.post('/auth/setup', (req, res) => {
       });
     }
 
-    const { email, password } = req.body || {};
-    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !cleanEmail || !password) {
+      recordFailedAuthAttempt(rateKey);
       return res.status(400).json({
         error: 'Please enter the authorized owner email and a strong password (at least 8 characters).',
       });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
     if (!isAuthorizedOwnerEmail(cleanEmail)) {
+      recordFailedAuthAttempt(rateKey);
       return res.status(403).json({
         error: 'Access denied. Only the authorized system owner can set up and access the Admin Dashboard.',
       });
     }
 
     if (password.length < 8 || password.length > 128) {
+      recordFailedAuthAttempt(rateKey);
       return res.status(400).json({
         error: 'Password must be between 8 and 128 characters.',
       });
@@ -183,7 +206,7 @@ router.post('/auth/setup', (req, res) => {
       } else {
         db.prepare(
           `INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, ?, 'admin', ?, ?)`
-        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Edoy (Authorized Verifier)', passwordHash, now, now);
+        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Authorized Verifier', passwordHash, now, now);
       }
 
       const owner = db
@@ -198,6 +221,7 @@ router.post('/auth/setup', (req, res) => {
       });
     }
 
+    clearAuthRateLimit(rateKey);
     const token = issueSessionToken(setupResult.owner);
     res.status(201).json({
       success: true,
@@ -215,21 +239,24 @@ router.post('/auth/setup', (req, res) => {
  * Authenticates ONLY the authorized system owner and issues a signed HMAC Bearer token
  */
 router.post('/auth/login', (req, res) => {
-  const ip = req.ip || 'anonymous';
-  if (!checkAuthRateLimit(`login:${ip}`, 10, 15 * 60 * 1000)) {
+  const { email, password } = req.body || {};
+  const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+  const rateKey = getAuthRateKey(req, 'login', cleanEmail);
+
+  if (isAuthRateLimited(rateKey)) {
     return res.status(429).json({
-      error: 'Too many sign-in attempts. Please wait 15 minutes and try again.',
+      error: 'Too many sign-in attempts. Please wait a few minutes and try again.',
     });
   }
 
   try {
-    const { email, password } = req.body || {};
-    if (typeof email !== 'string' || typeof password !== 'string' || !email.trim() || !password) {
+    if (typeof email !== 'string' || typeof password !== 'string' || !cleanEmail || !password) {
+      recordFailedAuthAttempt(rateKey);
       return res.status(400).json({ error: 'Please enter both your email and password.' });
     }
 
-    const cleanEmail = email.trim().toLowerCase();
     if (!isAuthorizedOwnerEmail(cleanEmail)) {
+      recordFailedAuthAttempt(rateKey);
       return res.status(403).json({
         error: 'Access denied. Only the authorized system owner can access the Admin Dashboard.',
       });
@@ -242,6 +269,7 @@ router.post('/auth/login', (req, res) => {
 
     if (envPasscode.length > 0) {
       if (!verifyConstantTimeSecret(password, envPasscode)) {
+        recordFailedAuthAttempt(rateKey);
         return res.status(401).json({
           error: 'Incorrect password. Please verify your credentials and try again.',
         });
@@ -250,7 +278,7 @@ router.post('/auth/login', (req, res) => {
         const now = new Date().toISOString();
         db.prepare(
           `INSERT INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt) VALUES (?, ?, ?, NULL, 'admin', ?, ?)`
-        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Edoy (Authorized Verifier)', now, now);
+        ).run('admin-user-edoy', PRIMARY_ADMIN_EMAIL, 'Authorized Verifier', now, now);
         admin = db
           .prepare(`SELECT * FROM admins WHERE LOWER(email) = ?`)
           .get(PRIMARY_ADMIN_EMAIL);
@@ -263,12 +291,14 @@ router.post('/auth/login', (req, res) => {
         });
       }
       if (!verifyPassword(password, admin.passwordHash)) {
+        recordFailedAuthAttempt(rateKey);
         return res.status(401).json({
           error: 'Incorrect password. Please verify your credentials and try again.',
         });
       }
     }
 
+    clearAuthRateLimit(rateKey);
     const user = {
       id: admin.id,
       email: admin.email,

@@ -86,23 +86,27 @@ async function syncViaPgPool() {
   try {
     await client.query('BEGIN');
 
-    // 1. Admins (resolve by lowercase email)
+    // 1. Admins (resolve by lowercase email, scrub any legacy plaintext password_hash)
     const localAdmins = db.prepare(`SELECT * FROM admins`).all();
     const existingAdmins = await client.query(`SELECT id, email FROM public.admins`);
     const supaAdminByEmail = new Map(
       existingAdmins.rows.map((a) => [String(a.email).toLowerCase(), a.id])
     );
     const localToSupaAdminId = new Map();
+    const activeSupaAdminIds = [];
 
     for (const a of localAdmins) {
       const emailKey = String(a.email).toLowerCase();
       const resolvedId = supaAdminByEmail.get(emailKey) || a.id;
       localToSupaAdminId.set(a.id, resolvedId);
+      activeSupaAdminIds.push(resolvedId);
       await client.query(
         `INSERT INTO public.admins (id, google_subject_id, email, display_name, password_hash, role, created_at, updated_at)
          VALUES ($1, $2, $3, $4, NULL, $5, $6, $7)
          ON CONFLICT (id) DO UPDATE SET
+           email = EXCLUDED.email,
            display_name = EXCLUDED.display_name,
+           password_hash = NULL,
            role = EXCLUDED.role,
            updated_at = EXCLUDED.updated_at`,
         [
@@ -118,6 +122,7 @@ async function syncViaPgPool() {
     }
 
     const mapAdminId = (localId) => (localId ? localToSupaAdminId.get(localId) || null : null);
+    const primarySupaAdminId = activeSupaAdminIds[0] || null;
 
     // 2. Vendors
     const localVendors = db.prepare(`SELECT * FROM vendors`).all();
@@ -324,7 +329,10 @@ async function syncViaPgPool() {
       }
       await client.query(
         `INSERT INTO public.admin_audit_logs (id, admin_id, admin_email, action, entity_type, entity_id, change_details, created_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8) ON CONFLICT (id) DO NOTHING`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8)
+         ON CONFLICT (id) DO UPDATE SET
+           admin_id = EXCLUDED.admin_id,
+           admin_email = EXCLUDED.admin_email`,
         [
           l.id,
           mapAdminId(l.adminId) || l.adminId,
@@ -335,6 +343,30 @@ async function syncViaPgPool() {
           JSON.stringify(details),
           l.createdAt,
         ]
+      );
+    }
+
+    // 8. Reassign legacy FK references and prune stale admin rows from Supabase
+    if (activeSupaAdminIds.length > 0 && primarySupaAdminId) {
+      await client.query(
+        `UPDATE public.meals SET verified_by_admin_id = $1 WHERE verified_by_admin_id IS NOT NULL AND NOT (verified_by_admin_id = ANY($2::text[]))`,
+        [primarySupaAdminId, activeSupaAdminIds]
+      );
+      await client.query(
+        `UPDATE public.meal_dietary_restrictions SET verified_by_admin_id = $1 WHERE verified_by_admin_id IS NOT NULL AND NOT (verified_by_admin_id = ANY($2::text[]))`,
+        [primarySupaAdminId, activeSupaAdminIds]
+      );
+      await client.query(
+        `UPDATE public.meal_reports SET resolved_by_admin_id = $1 WHERE resolved_by_admin_id IS NOT NULL AND NOT (resolved_by_admin_id = ANY($2::text[]))`,
+        [primarySupaAdminId, activeSupaAdminIds]
+      );
+      await client.query(
+        `UPDATE public.admin_audit_logs SET admin_id = $1 WHERE admin_id IS NOT NULL AND NOT (admin_id = ANY($2::text[]))`,
+        [primarySupaAdminId, activeSupaAdminIds]
+      );
+      await client.query(
+        `DELETE FROM public.admins WHERE NOT (id = ANY($1::text[]))`,
+        [activeSupaAdminIds]
       );
     }
 
@@ -416,6 +448,8 @@ export async function syncLocalToSupabase() {
         if (!localId) return null;
         return localToSupaAdminId.get(localId) || null;
       };
+      const activeSupaAdminIds = new Set(adminsToUpsert.map((a) => a.id));
+      const primarySupaAdminId = adminsToUpsert[0]?.id || null;
 
       // 2. Sync Vendors
       const localVendors = db.prepare(`SELECT * FROM vendors`).all();
@@ -714,6 +748,46 @@ export async function syncLocalToSupabase() {
         assertNoError(
           await supabaseAdmin.from('admin_audit_logs').upsert(auditRows, { onConflict: 'id' }),
           'Upsert admin_audit_logs'
+        );
+      }
+
+      // 10. Reassign legacy FK references and prune stale admin rows from Supabase
+      const staleAdminIds = (existingSupaAdminsRes.data || [])
+        .map((a) => a.id)
+        .filter((id) => !activeSupaAdminIds.has(id));
+
+      if (staleAdminIds.length > 0 && primarySupaAdminId) {
+        assertNoError(
+          await supabaseAdmin
+            .from('meals')
+            .update({ verified_by_admin_id: primarySupaAdminId })
+            .in('verified_by_admin_id', staleAdminIds),
+          'Reassign stale meal verifiers'
+        );
+        assertNoError(
+          await supabaseAdmin
+            .from('meal_dietary_restrictions')
+            .update({ verified_by_admin_id: primarySupaAdminId })
+            .in('verified_by_admin_id', staleAdminIds),
+          'Reassign stale dietary verifiers'
+        );
+        assertNoError(
+          await supabaseAdmin
+            .from('meal_reports')
+            .update({ resolved_by_admin_id: primarySupaAdminId })
+            .in('resolved_by_admin_id', staleAdminIds),
+          'Reassign stale report resolvers'
+        );
+        assertNoError(
+          await supabaseAdmin
+            .from('admin_audit_logs')
+            .update({ admin_id: primarySupaAdminId })
+            .in('admin_id', staleAdminIds),
+          'Reassign stale audit log admins'
+        );
+        assertNoError(
+          await supabaseAdmin.from('admins').delete().in('id', staleAdminIds),
+          'Delete stale admins'
         );
       }
 

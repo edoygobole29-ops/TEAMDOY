@@ -12,7 +12,8 @@ import { AboutPage } from './components/AboutPage.jsx';
 import { AdminPage } from './components/AdminPage.jsx';
 import { MealDetailModal } from './components/MealDetailModal.jsx';
 import { ReportModal } from './components/ReportModal.jsx';
-import { Lock, X, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { Lock, X, Eye, EyeOff } from 'lucide-react';
+import { fetchJsonWithRetry } from './utils/safeFetchJson.js';
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState('home');
@@ -34,9 +35,7 @@ export default function App() {
   const [requiresSetup, setRequiresSetup] = useState(false);
   const [loginInputEmail, setLoginInputEmail] = useState('');
   const [loginInputPassword, setLoginInputPassword] = useState('');
-  const [confirmSetupPassword, setConfirmSetupPassword] = useState('');
   const [showLoginPassword, setShowLoginPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState(null);
 
@@ -51,9 +50,8 @@ export default function App() {
 
   const refreshAuthStatus = async () => {
     try {
-      const res = await fetch('/api/admin/auth/status');
-      if (res.ok) {
-        const data = await res.json();
+      const { res, data } = await fetchJsonWithRetry('/api/admin/auth/status');
+      if (res.ok && data) {
         setRequiresSetup(!!data.requiresSetup);
       }
     } catch (_err) {
@@ -112,15 +110,9 @@ export default function App() {
       return;
     }
 
-    if (requiresSetup) {
-      if (password.length < 8) {
-        setLoginError('Owner password must be at least 8 characters long.');
-        return;
-      }
-      if (password !== confirmSetupPassword) {
-        setLoginError('Passwords do not match. Please confirm your password.');
-        return;
-      }
+    if (requiresSetup && password.length < 8) {
+      setLoginError('Verifier password must be at least 8 characters long.');
+      return;
     }
 
     setLoginLoading(true);
@@ -130,17 +122,31 @@ export default function App() {
       const endpoint = requiresSetup
         ? '/api/admin/auth/setup'
         : '/api/admin/auth/login';
-      const res = await fetch(endpoint, {
+      let { res, data, isHtml } = await fetchJsonWithRetry(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      const data = await res.json();
+
+      if (!res.ok && data?.requiresSetup) {
+        setRequiresSetup(true);
+        if (password.length < 8) {
+          throw new Error('Verifier password must be at least 8 characters long.');
+        }
+        ({ res, data, isHtml } = await fetchJsonWithRetry('/api/admin/auth/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: cleanEmail, password }),
+        }));
+      }
+
+      if (isHtml || !data) {
+        throw new Error(
+          'Unable to reach the authentication server right now. Please try again in a moment.'
+        );
+      }
 
       if (!res.ok) {
-        if (data?.requiresSetup) {
-          setRequiresSetup(true);
-        }
         throw new Error(data.error || 'Authentication failed. Please verify your credentials.');
       }
 
@@ -151,9 +157,7 @@ export default function App() {
       setRequiresSetup(false);
       setShowAdminLoginModal(false);
       setLoginInputPassword('');
-      setConfirmSetupPassword('');
       setShowLoginPassword(false);
-      setShowConfirmPassword(false);
       setCurrentTab('admin');
     } catch (err) {
       setLoginError(err.message);
@@ -262,41 +266,35 @@ export default function App() {
         />
       )}
 
-      {/* Verifier Sign In / First-Run Owner Claim Modal */}
+      {/* Verifier Sign In Modal */}
       {showAdminLoginModal && (
         <div
-          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowAdminLoginModal(false)}
         >
           <div
-            className="relative bg-white rounded-3xl max-w-md w-full shadow-2xl border border-stone-200 p-6 space-y-4 my-auto"
+            className="relative bg-white rounded-[24px] max-w-[440px] w-full shadow-[0_24px_48px_-12px_rgba(0,0,0,0.18)] border border-stone-100 p-7 sm:p-8 space-y-5 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                <h3 className="font-bold text-base sm:text-lg text-stone-900">
-                  {requiresSetup ? 'Set Owner Verifier Password' : 'SSU Verifier Sign In'}
-                </h3>
-              </div>
+            <div className="flex items-center justify-between gap-4">
+              <h3 className="font-extrabold text-[21px] text-stone-900 tracking-tight leading-tight">
+                SSU Verifier Sign In
+              </h3>
               <button
                 type="button"
                 onClick={() => {
                   setShowAdminLoginModal(false);
                   setShowLoginPassword(false);
-                  setShowConfirmPassword(false);
                 }}
-                className="w-7 h-7 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 hover:bg-stone-50 flex items-center justify-center transition"
+                className="w-8 h-8 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 hover:bg-stone-50 flex items-center justify-center transition shrink-0"
                 aria-label="Close sign in dialog"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-stone-600 leading-relaxed">
-              {requiresSetup
-                ? 'First-time setup: enter your authorized owner email and choose a strong password (minimum 8 characters) to lock and protect the Admin Dashboard.'
-                : 'Access to the Admin Dashboard is strictly restricted to the authorized system owner. Other accounts will be denied.'}
+            <p className="text-[13.5px] text-stone-600 leading-relaxed">
+              Administrative functions and listing verifications are restricted to authorized SorsU Bulan Campus team members on the server allowlist.
             </p>
 
             {loginError && (
@@ -305,107 +303,72 @@ export default function App() {
               </div>
             )}
 
-            <form onSubmit={handleAdminAuthSubmit} className="space-y-4">
+            <form onSubmit={handleAdminAuthSubmit} autoComplete="off" className="space-y-4">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+                <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-stone-700 mb-2">
                   Verifier Email Address
                 </label>
                 <input
                   type="email"
+                  name="verifier_email"
+                  autoComplete="off"
                   value={loginInputEmail}
                   onChange={(e) => {
                     setLoginInputEmail(e.target.value);
                     setLoginError(null);
                   }}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                  className="w-full h-11 px-3.5 rounded-xl border border-stone-300/90 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 font-medium bg-white"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-                  {requiresSetup ? 'Create Verifier Password' : 'Verifier Password'}
+                <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-stone-700 mb-2">
+                  Verifier Password
                 </label>
                 <div className="relative">
                   <input
                     type={showLoginPassword ? 'text' : 'password'}
+                    name="verifier_password"
+                    autoComplete="new-password"
                     value={loginInputPassword}
                     onChange={(e) => {
                       setLoginInputPassword(e.target.value);
                       setLoginError(null);
                     }}
-                    minLength={requiresSetup ? 8 : undefined}
-                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
+                    className="w-full h-11 pl-3.5 pr-11 rounded-xl border border-stone-300/90 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 font-medium bg-white"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowLoginPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 px-3 flex items-center text-stone-400 hover:text-stone-700 transition"
+                    className="absolute inset-y-0 right-0 px-3.5 flex items-center text-stone-400 hover:text-stone-600 transition"
                     aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                   >
                     {showLoginPassword ? (
-                      <EyeOff className="w-4 h-4" />
+                      <EyeOff className="w-[18px] h-[18px]" />
                     ) : (
-                      <Eye className="w-4 h-4" />
+                      <Eye className="w-[18px] h-[18px]" />
                     )}
                   </button>
                 </div>
               </div>
 
-              {requiresSetup && (
-                <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-                    Confirm Verifier Password
-                  </label>
-                  <div className="relative">
-                    <input
-                      type={showConfirmPassword ? 'text' : 'password'}
-                      value={confirmSetupPassword}
-                      onChange={(e) => {
-                        setConfirmSetupPassword(e.target.value);
-                        setLoginError(null);
-                      }}
-                      minLength={8}
-                      className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 font-medium"
-                      required
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword((prev) => !prev)}
-                      className="absolute inset-y-0 right-0 px-3 flex items-center text-stone-400 hover:text-stone-700 transition"
-                      aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="w-4 h-4" />
-                      ) : (
-                        <Eye className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <div className="pt-2 flex flex-col items-center gap-2">
+              <div className="pt-2 flex flex-col items-center gap-2.5">
                 <button
                   type="submit"
                   disabled={loginLoading}
-                  className="px-6 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs shadow-xs transition disabled:opacity-50"
+                  className="px-7 py-2.5 rounded-xl bg-[#00895A] hover:bg-[#00734B] text-white font-bold text-sm shadow-xs transition disabled:opacity-50"
                 >
-                  {loginLoading
-                    ? 'Authenticating...'
-                    : requiresSetup
-                    ? 'Save Password & Sign In'
-                    : 'Sign In'}
+                  {loginLoading ? 'Authenticating...' : 'Sign In'}
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     setShowAdminLoginModal(false);
                     setShowLoginPassword(false);
-                    setShowConfirmPassword(false);
                   }}
-                  className="px-5 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+                  className="px-6 py-2 rounded-xl border border-stone-300/90 bg-white text-sm font-semibold text-stone-700 hover:bg-stone-50 transition"
                   disabled={loginLoading}
                 >
                   Cancel

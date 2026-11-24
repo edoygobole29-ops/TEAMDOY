@@ -172,9 +172,21 @@ export function initializeDatabase() {
   }
 
   // Security hygiene: remove any legacy plaintext passwords and non-owner admin rows
-  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'edoygobole29@gmail.com')
+  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'adminverifier@sorsu.com')
     .trim()
     .toLowerCase();
+  const nowHygiene = new Date().toISOString();
+  const targetExists = db
+    .prepare(`SELECT id FROM admins WHERE LOWER(email) = ?`)
+    .get(ownerEmail);
+  if (!targetExists) {
+    db.prepare(
+      `UPDATE admins SET email = ?, displayName = 'Authorized Verifier', passwordHash = NULL, updatedAt = ? WHERE id = 'admin-user-edoy'`
+    ).run(ownerEmail, nowHygiene);
+  }
+  db.prepare(
+    `UPDATE admin_audit_logs SET adminEmail = ? WHERE LOWER(adminEmail) = 'edoygobole29@gmail.com'`
+  ).run(ownerEmail);
   db.prepare(
     `UPDATE admins SET passwordHash = NULL WHERE passwordHash IS NOT NULL AND passwordHash NOT LIKE 'scrypt:%'`
   ).run();

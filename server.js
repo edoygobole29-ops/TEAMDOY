@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import path from 'path';
@@ -5,12 +6,15 @@ import { fileURLToPath } from 'url';
 import publicRoutes from './src/api/routes-public.js';
 import adminRoutes from './src/api/routes-admin.js';
 import { seedDatabase } from './src/db/seed.js';
+import { supabaseAdmin, supabasePgPool } from './src/db/supabase.js';
+import { triggerBackgroundSupabaseSync } from './src/db/supabase-sync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
   const app = express();
+  app.set('trust proxy', 1);
   app.disable('x-powered-by');
 
   const PORT = Number(
@@ -30,6 +34,9 @@ async function startServer() {
   try {
     seedDatabase(false);
     console.log('Database initialized and seed data verified.');
+    if (supabaseAdmin || supabasePgPool) {
+      triggerBackgroundSupabaseSync();
+    }
   } catch (err) {
     console.error('Database startup error:', err);
   }
@@ -39,6 +46,9 @@ async function startServer() {
   // Mount API Endpoints
   app.use('/api', publicRoutes);
   app.use('/api/admin', adminRoutes);
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
 
   // Vite middleware in development
   if (process.env.NODE_ENV !== 'production') {
@@ -58,6 +68,9 @@ async function startServer() {
 
   // Safe global error handler (no stack trace leakage)
   app.use((err, _req, res, _next) => {
+    if (err?.type === 'entity.parse.failed') {
+      return res.status(400).json({ error: 'Invalid JSON request payload.' });
+    }
     console.error('Unhandled server error:', err);
     res.status(500).json({ error: 'An unexpected internal error occurred. Please try again later.' });
   });
