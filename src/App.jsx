@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Navbar } from './components/Navbar.jsx';
 import { Footer } from './components/Footer.jsx';
 import { HomePage } from './components/HomePage.jsx';
@@ -13,7 +13,23 @@ import { AdminPage } from './components/AdminPage.jsx';
 import { MealDetailModal } from './components/MealDetailModal.jsx';
 import { ReportModal } from './components/ReportModal.jsx';
 import { Lock, X, Eye, EyeOff } from 'lucide-react';
-import { fetchJsonWithRetry } from './utils/safeFetchJson.js';
+import { fetchJsonWithRetry, parseJsonResponse } from './utils/safeFetchJson.js';
+
+function getOrCreateStudentToken(fallbackRef) {
+  try {
+    let token = localStorage.getItem('cmg_student_token');
+    if (!token) {
+      token = 'tok_' + Math.random().toString(36).substring(2, 12);
+      localStorage.setItem('cmg_student_token', token);
+    }
+    return token;
+  } catch (_e) {
+    if (!fallbackRef.current) {
+      fallbackRef.current = 'tok_' + Math.random().toString(36).substring(2, 12);
+    }
+    return fallbackRef.current;
+  }
+}
 
 export default function App() {
   const [currentTab, setCurrentTab] = useState('home');
@@ -39,14 +55,123 @@ export default function App() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState(null);
 
-  // Clear any legacy plaintext email key from browser storage
+  // Student meal choice synchronization across Home, Browse Meals, and Detail Modal
+  const studentTokenFallbackRef = useRef('');
+  const [chosenMealIds, setChosenMealIds] = useState(() => new Set());
+  const [mealChoiceCounts, setMealChoiceCounts] = useState({});
+  const [pendingChoiceIds, setPendingChoiceIds] = useState(() => new Set());
+
+  // Clear any legacy plaintext email key from browser storage & load student choices
   useEffect(() => {
     try {
       localStorage.removeItem('cmg_admin_email');
     } catch (_e) {
       // Ignore storage access errors
     }
+
+    let cancelled = false;
+    async function loadMyChoices() {
+      const token = getOrCreateStudentToken(studentTokenFallbackRef);
+      try {
+        const { res, data } = await fetchJsonWithRetry(
+          `/api/choices?token=${encodeURIComponent(token)}`
+        );
+        if (!cancelled && res.ok && Array.isArray(data?.chosenMealIds)) {
+          setChosenMealIds(new Set(data.chosenMealIds));
+        }
+      } catch (_err) {
+        // Ignore transient fetch errors; user can still toggle choices directly
+      }
+    }
+    loadMyChoices();
+    return () => {
+      cancelled = true;
+    };
   }, []);
+
+  const syncMealCounts = useCallback((items) => {
+    if (!Array.isArray(items) || items.length === 0) return;
+    setMealChoiceCounts((prev) => {
+      const next = { ...prev };
+      for (const item of items) {
+        if (item?.id && typeof item.choiceCount === 'number') {
+          next[item.id] = item.choiceCount;
+        }
+      }
+      return next;
+    });
+  }, []);
+
+  const handleToggleMealChoice = useCallback(
+    async (meal) => {
+      if (!meal?.id) return;
+      const mealId = meal.id;
+      if (pendingChoiceIds.has(mealId)) return;
+
+      const isCurrentlyChosen = chosenMealIds.has(mealId);
+      const token = getOrCreateStudentToken(studentTokenFallbackRef);
+
+      setPendingChoiceIds((prev) => {
+        const next = new Set(prev);
+        next.add(mealId);
+        return next;
+      });
+
+      try {
+        const res = await fetch(
+          isCurrentlyChosen
+            ? `/api/meals/${mealId}/choices?token=${encodeURIComponent(token)}`
+            : `/api/meals/${mealId}/choices`,
+          {
+            method: isCurrentlyChosen ? 'DELETE' : 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Student-Token': token,
+            },
+            body: JSON.stringify({ dedupToken: token }),
+          }
+        );
+
+        const { data } = await parseJsonResponse(res);
+        if (res.ok && data) {
+          const nextChosen =
+            typeof data.chosen === 'boolean' ? data.chosen : !isCurrentlyChosen;
+          const nextCount =
+            typeof data.choiceCount === 'number'
+              ? data.choiceCount
+              : mealChoiceCounts[mealId] ?? meal.choiceCount ?? 0;
+
+          setChosenMealIds((prev) => {
+            const next = new Set(prev);
+            if (nextChosen) {
+              next.add(mealId);
+            } else {
+              next.delete(mealId);
+            }
+            return next;
+          });
+
+          setMealChoiceCounts((prev) => ({
+            ...prev,
+            [mealId]: nextCount,
+          }));
+
+          setSelectedMeal((prev) =>
+            prev && prev.id === mealId ? { ...prev, choiceCount: nextCount } : prev
+          );
+        }
+      } catch (err) {
+        console.error('Failed to toggle meal choice:', err);
+      } finally {
+        setPendingChoiceIds((prev) => {
+          const next = new Set(prev);
+          next.delete(mealId);
+          return next;
+        });
+      }
+    },
+    [chosenMealIds, mealChoiceCounts, pendingChoiceIds]
+  );
 
   const refreshAuthStatus = async () => {
     try {
@@ -188,6 +313,11 @@ export default function App() {
             onNavigateToBrowse={handleNavigateToBrowse}
             onSelectMeal={(meal) => setSelectedMeal(meal)}
             onReportMeal={(meal) => setReportingMeal(meal)}
+            chosenMealIds={chosenMealIds}
+            mealChoiceCounts={mealChoiceCounts}
+            pendingChoiceIds={pendingChoiceIds}
+            onToggleChoice={handleToggleMealChoice}
+            onSyncMealCounts={syncMealCounts}
           />
         )}
 
@@ -197,6 +327,11 @@ export default function App() {
             initialDietary={browseInitialDietary}
             onSelectMeal={(meal) => setSelectedMeal(meal)}
             onReportMeal={(meal) => setReportingMeal(meal)}
+            chosenMealIds={chosenMealIds}
+            mealChoiceCounts={mealChoiceCounts}
+            pendingChoiceIds={pendingChoiceIds}
+            onToggleChoice={handleToggleMealChoice}
+            onSyncMealCounts={syncMealCounts}
           />
         )}
 
@@ -250,11 +385,12 @@ export default function App() {
       {selectedMeal && (
         <MealDetailModal
           meal={selectedMeal}
+          isChosen={chosenMealIds.has(selectedMeal.id)}
+          choiceCount={mealChoiceCounts[selectedMeal.id] ?? selectedMeal.choiceCount ?? 0}
+          choiceLoading={pendingChoiceIds.has(selectedMeal.id)}
+          onToggleChoice={handleToggleMealChoice}
           onClose={() => setSelectedMeal(null)}
           onReport={(meal) => setReportingMeal(meal)}
-          onChoiceRecorded={(_id, count) => {
-            setSelectedMeal((prev) => (prev ? { ...prev, choiceCount: count } : null));
-          }}
         />
       )}
 

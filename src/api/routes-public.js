@@ -223,6 +223,49 @@ router.get('/meals/:id', (req, res) => {
   }
 });
 
+function extractStudentToken(req) {
+  const candidates = [
+    req.body?.dedupToken,
+    req.query?.token,
+    req.headers['x-student-token'],
+  ];
+  for (const val of candidates) {
+    if (typeof val === 'string' && val.trim().length > 0) {
+      return val.trim().slice(0, 100);
+    }
+  }
+  return null;
+}
+
+/**
+ * GET /api/choices
+ * Returns meal IDs currently chosen by a student browser token
+ */
+router.get('/choices', (req, res) => {
+  try {
+    const token = extractStudentToken(req);
+    if (!token) {
+      return res.json({ chosenMealIds: [] });
+    }
+
+    const rows = db
+      .prepare(
+        `SELECT DISTINCT mc.mealId
+         FROM meal_choices mc
+         JOIN meals m ON mc.mealId = m.id
+         WHERE mc.dedupToken = ? AND m.status = 'VERIFIED'`
+      )
+      .all(token);
+
+    res.json({
+      chosenMealIds: rows.map((r) => r.mealId),
+    });
+  } catch (error) {
+    console.error('Error fetching student choices:', error);
+    res.status(500).json({ error: 'Failed to retrieve chosen meals.' });
+  }
+});
+
 /**
  * POST /api/meals/:id/choices
  * Anonymous "I Chose This" event recording
@@ -239,11 +282,7 @@ router.post('/meals/:id/choices', (req, res) => {
       return res.status(400).json({ error: 'Invalid meal identifier format.' });
     }
 
-    const { dedupToken } = req.body || {};
-    const safeDedupToken =
-      typeof dedupToken === 'string' && dedupToken.trim().length > 0
-        ? dedupToken.trim().slice(0, 100)
-        : null;
+    const safeDedupToken = extractStudentToken(req);
 
     // Validate meal exists and is VERIFIED
     const meal = db
@@ -258,19 +297,17 @@ router.post('/meals/:id/choices', (req, res) => {
 
     // Deduplication check
     if (safeDedupToken) {
-      const recent = db
-        .prepare(
-          `SELECT id FROM meal_choices 
-           WHERE mealId = ? AND dedupToken = ? AND datetime(createdAt) > datetime('now', '-2 hours')`
-        )
+      const existing = db
+        .prepare(`SELECT id FROM meal_choices WHERE mealId = ? AND dedupToken = ? LIMIT 1`)
         .get(id, safeDedupToken);
 
-      if (recent) {
+      if (existing) {
         const countRow = db
           .prepare(`SELECT COUNT(*) as count FROM meal_choices WHERE mealId = ?`)
           .get(id);
         return res.json({
           success: true,
+          chosen: true,
           message: 'Meal choice already recorded for this session.',
           choiceCount: countRow.count,
           alreadyRecorded: true,
@@ -292,12 +329,68 @@ router.post('/meals/:id/choices', (req, res) => {
     triggerBackgroundSupabaseSync();
     res.status(201).json({
       success: true,
+      chosen: true,
       message: 'Meal choice recorded. Thank you for using Campus Meal Guide!',
       choiceCount: countRow.count,
     });
   } catch (error) {
     console.error('Error recording meal choice:', error);
     res.status(500).json({ error: 'Failed to record meal choice event.' });
+  }
+});
+
+/**
+ * DELETE /api/meals/:id/choices
+ * Anonymous unchoose action for a previously chosen meal
+ */
+router.delete('/meals/:id/choices', (req, res) => {
+  const ip = req.ip || 'anonymous';
+  if (!checkRateLimit(ip, 30, 60000)) {
+    return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
+  }
+
+  try {
+    const { id } = req.params;
+    if (!isValidId(id)) {
+      return res.status(400).json({ error: 'Invalid meal identifier format.' });
+    }
+
+    const safeDedupToken = extractStudentToken(req);
+    if (!safeDedupToken) {
+      return res.status(400).json({ error: 'Student session token is required to unchoose a meal.' });
+    }
+
+    const meal = db
+      .prepare(`SELECT status FROM meals WHERE id = ?`)
+      .get(id);
+
+    if (!meal || meal.status !== 'VERIFIED') {
+      return res.status(400).json({
+        error: 'Only currently verified meals can be updated.',
+      });
+    }
+
+    const result = db
+      .prepare(`DELETE FROM meal_choices WHERE mealId = ? AND dedupToken = ?`)
+      .run(id, safeDedupToken);
+
+    const countRow = db
+      .prepare(`SELECT COUNT(*) as count FROM meal_choices WHERE mealId = ?`)
+      .get(id);
+
+    if (result.changes > 0) {
+      triggerBackgroundSupabaseSync();
+    }
+
+    res.json({
+      success: true,
+      chosen: false,
+      message: 'Meal choice removed.',
+      choiceCount: countRow.count,
+    });
+  } catch (error) {
+    console.error('Error removing meal choice:', error);
+    res.status(500).json({ error: 'Failed to remove meal choice.' });
   }
 });
 

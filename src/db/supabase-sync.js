@@ -106,7 +106,11 @@ async function syncViaPgPool() {
          ON CONFLICT (id) DO UPDATE SET
            email = EXCLUDED.email,
            display_name = EXCLUDED.display_name,
-           password_hash = NULL,
+           password_hash = CASE
+             WHEN public.admins.password_hash LIKE '$2%' OR public.admins.password_hash LIKE 'scrypt:%'
+             THEN public.admins.password_hash
+             ELSE NULL
+           END,
            role = EXCLUDED.role,
            updated_at = EXCLUDED.updated_at`,
         [
@@ -409,14 +413,17 @@ export async function syncLocalToSupabase() {
         return await syncViaPgPool();
       }
 
-      // 1. Sync Admins (never upload local scrypt hashes to Supabase)
+      // 1. Sync Admins (preserve valid bcrypt/scrypt hashes in Supabase; scrub plaintext)
       const localAdmins = db.prepare(`SELECT * FROM admins`).all();
       const existingSupaAdminsRes = assertNoError(
-        await supabaseAdmin.from('admins').select('id, email'),
+        await supabaseAdmin.from('admins').select('id, email, password_hash'),
         'Fetch Supabase admins'
       );
       const supaAdminByEmail = new Map(
         (existingSupaAdminsRes.data || []).map((a) => [String(a.email).toLowerCase(), a.id])
+      );
+      const supaHashById = new Map(
+        (existingSupaAdminsRes.data || []).map((a) => [a.id, a.password_hash || null])
       );
       const localToSupaAdminId = new Map();
       const adminsToUpsert = [];
@@ -425,12 +432,18 @@ export async function syncLocalToSupabase() {
         const emailKey = String(a.email).toLowerCase();
         const resolvedId = supaAdminByEmail.get(emailKey) || a.id;
         localToSupaAdminId.set(a.id, resolvedId);
+        const existingHash = supaHashById.get(resolvedId);
+        const safeHash =
+          typeof existingHash === 'string' &&
+          (existingHash.startsWith('$2') || existingHash.startsWith('scrypt:'))
+            ? existingHash
+            : null;
         adminsToUpsert.push({
           id: resolvedId,
           google_subject_id: a.googleSubjectId || null,
           email: a.email,
           display_name: a.displayName,
-          password_hash: null,
+          password_hash: safeHash,
           role: a.role || 'admin',
           created_at: a.createdAt,
           updated_at: a.updatedAt,

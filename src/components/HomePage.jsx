@@ -7,6 +7,11 @@ export const HomePage = ({
   onNavigateToBrowse,
   onSelectMeal,
   onReportMeal,
+  chosenMealIds,
+  mealChoiceCounts,
+  pendingChoiceIds,
+  onToggleChoice,
+  onSyncMealCounts,
 }) => {
   const [searchInput, setSearchInput] = useState('');
   const [featuredMeals, setFeaturedMeals] = useState([]);
@@ -19,7 +24,11 @@ export const HomePage = ({
         const res = await fetch('/api/meals?limit=6&sort=most_chosen');
         if (res.ok) {
           const data = await res.json();
-          setFeaturedMeals(data.items || []);
+          const items = data.items || [];
+          setFeaturedMeals(items);
+          if (onSyncMealCounts) {
+            onSyncMealCounts(items);
+          }
         }
       } catch (err) {
         console.error('Failed to load featured meals:', err);
@@ -28,7 +37,7 @@ export const HomePage = ({
       }
     }
     loadFeatured();
-  }, []);
+  }, [onSyncMealCounts]);
 
   const quickDietary = [
     { label: 'Halal', query: 'Halal' },
@@ -166,6 +175,10 @@ export const HomePage = ({
               <MealCard
                 key={meal.id}
                 meal={meal}
+                isChosen={chosenMealIds?.has(meal.id) || false}
+                choiceCount={mealChoiceCounts?.[meal.id] ?? meal.choiceCount ?? 0}
+                choiceLoading={pendingChoiceIds?.has(meal.id) || false}
+                onToggleChoice={onToggleChoice}
                 onSelect={onSelectMeal}
                 onReport={onReportMeal}
               />

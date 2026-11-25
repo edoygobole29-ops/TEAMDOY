@@ -1,9 +1,13 @@
-import { Router } from 'express';
+import express, { Router } from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
 import { db, getMealDetails, logAdminAction } from '../db/database.js';
 import {
   authMiddleware,
   PRIMARY_ADMIN_EMAIL,
   isAuthorizedOwnerEmail,
+  isValidPasswordHash,
   hashPassword,
   verifyPassword,
   verifyConstantTimeSecret,
@@ -16,9 +20,45 @@ import {
   validateVerificationPrerequisites,
 } from '../db/state-machine.js';
 import { seedDatabase } from '../db/seed.js';
+import { supabaseAdmin, supabasePgPool } from '../db/supabase.js';
 import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
 
 const router = Router();
+const MEAL_UPLOADS_DIR = path.resolve(process.cwd(), '.data', 'uploads');
+
+function detectSafeImageExtension(buf) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return null;
+  // JPEG: FF D8 FF
+  if (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) {
+    return 'jpg';
+  }
+  // PNG: 89 50 4E 47 0D 0A 1A 0A
+  if (
+    buf[0] === 0x89 &&
+    buf[1] === 0x50 &&
+    buf[2] === 0x4e &&
+    buf[3] === 0x47 &&
+    buf[4] === 0x0d &&
+    buf[5] === 0x0a &&
+    buf[6] === 0x1a &&
+    buf[7] === 0x0a
+  ) {
+    return 'png';
+  }
+  // WebP: RIFF....WEBP
+  if (
+    buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    buf.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'webp';
+  }
+  // GIF: GIF87a or GIF89a
+  const gifSig = buf.subarray(0, 6).toString('ascii');
+  if (gifSig === 'GIF87a' || gifSig === 'GIF89a') {
+    return 'gif';
+  }
+  return null;
+}
 
 // Brute-force protection for authentication endpoints (keyed by IP + target email)
 const authAttemptsMap = new Map();
@@ -70,7 +110,10 @@ function sanitizeImageUrl(rawUrl) {
   const trimmed = rawUrl.trim();
   if (!trimmed) return null;
   if (trimmed.length > 500) return false;
-  if (trimmed.startsWith('/assets/')) return trimmed;
+  if (trimmed.startsWith('/assets/')) {
+    if (trimmed.includes('..') || trimmed.includes('\\')) return false;
+    return trimmed;
+  }
   try {
     const parsed = new URL(trimmed);
     if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
@@ -86,20 +129,63 @@ function getEnvPasscode() {
   return (process.env.ADMIN_ACCESS_PASSCODE || '').trim();
 }
 
-function hasClaimedScryptPassword() {
+function hasClaimedPassword() {
   const owner = db
     .prepare(`SELECT passwordHash FROM admins WHERE LOWER(email) = ?`)
     .get(PRIMARY_ADMIN_EMAIL);
-  return !!(owner?.passwordHash && owner.passwordHash.startsWith('scrypt:'));
+  return isValidPasswordHash(owner?.passwordHash);
+}
+
+async function pullOwnerHashFromSupabaseIfNeeded() {
+  if (hasClaimedPassword()) return true;
+  if (!supabaseAdmin && !supabasePgPool) return false;
+
+  try {
+    let remoteHash = null;
+    if (supabaseAdmin) {
+      const { data, error } = await supabaseAdmin
+        .from('admins')
+        .select('password_hash')
+        .ilike('email', PRIMARY_ADMIN_EMAIL)
+        .limit(1)
+        .maybeSingle();
+      if (!error && isValidPasswordHash(data?.password_hash)) {
+        remoteHash = data.password_hash;
+      }
+    } else if (supabasePgPool) {
+      const result = await supabasePgPool.query(
+        `SELECT password_hash FROM public.admins WHERE LOWER(email) = $1 LIMIT 1`,
+        [PRIMARY_ADMIN_EMAIL]
+      );
+      const candidate = result.rows?.[0]?.password_hash;
+      if (isValidPasswordHash(candidate)) {
+        remoteHash = candidate;
+      }
+    }
+
+    if (remoteHash) {
+      const now = new Date().toISOString();
+      db.prepare(
+        `UPDATE admins SET passwordHash = ?, updatedAt = ? WHERE LOWER(email) = ?`
+      ).run(remoteHash, now, PRIMARY_ADMIN_EMAIL);
+      return true;
+    }
+  } catch (err) {
+    console.warn('Could not fetch owner password hash from Supabase:', err?.message || err);
+  }
+  return false;
 }
 
 /**
  * GET /api/admin/auth/status
  * Reports whether first-run owner password claim is needed (never exposes secrets or emails)
  */
-router.get('/auth/status', (_req, res) => {
+router.get('/auth/status', async (_req, res) => {
   const envConfigured = getEnvPasscode().length > 0;
-  const claimed = hasClaimedScryptPassword();
+  if (!envConfigured) {
+    await pullOwnerHashFromSupabaseIfNeeded();
+  }
+  const claimed = hasClaimedPassword();
   res.json({
     requiresSetup: !envConfigured && !claimed,
     envPasscodeConfigured: envConfigured,
@@ -160,7 +246,7 @@ router.post('/auth/setup', (req, res) => {
       });
     }
 
-    if (hasClaimedScryptPassword()) {
+    if (hasClaimedPassword()) {
       return res.status(403).json({
         error: 'Administrator password has already been claimed. Please sign in normally.',
       });
@@ -195,7 +281,7 @@ router.post('/auth/setup', (req, res) => {
         .prepare(`SELECT id, passwordHash FROM admins WHERE LOWER(email) = ?`)
         .get(PRIMARY_ADMIN_EMAIL);
 
-      if (existing?.passwordHash && existing.passwordHash.startsWith('scrypt:')) {
+      if (isValidPasswordHash(existing?.passwordHash)) {
         return { conflict: true };
       }
 
@@ -238,7 +324,7 @@ router.post('/auth/setup', (req, res) => {
  * POST /api/admin/auth/login
  * Authenticates ONLY the authorized system owner and issues a signed HMAC Bearer token
  */
-router.post('/auth/login', (req, res) => {
+router.post('/auth/login', async (req, res) => {
   const { email, password } = req.body || {};
   const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
   const rateKey = getAuthRateKey(req, 'login', cleanEmail);
@@ -284,7 +370,14 @@ router.post('/auth/login', (req, res) => {
           .get(PRIMARY_ADMIN_EMAIL);
       }
     } else {
-      if (!admin?.passwordHash || !admin.passwordHash.startsWith('scrypt:')) {
+      if (!isValidPasswordHash(admin?.passwordHash)) {
+        await pullOwnerHashFromSupabaseIfNeeded();
+        admin = db
+          .prepare(`SELECT * FROM admins WHERE LOWER(email) = ?`)
+          .get(PRIMARY_ADMIN_EMAIL);
+      }
+
+      if (!isValidPasswordHash(admin?.passwordHash)) {
         return res.status(403).json({
           error: 'First-run setup is required before signing in. Please set your owner password.',
           requiresSetup: true,
@@ -716,6 +809,60 @@ router.get('/meals/:id', (req, res) => {
 });
 
 /**
+ * POST /api/admin/uploads/meal-photo
+ * Authenticated meal image upload with magic-byte verification & path confinement
+ */
+router.post(
+  '/uploads/meal-photo',
+  express.raw({
+    type: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/octet-stream'],
+    limit: '5mb',
+  }),
+  async (req, res) => {
+    try {
+      const admin = req.adminUser;
+      const buffer = req.body;
+      if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+        return res.status(400).json({
+          error: 'Please select a valid image file (JPG, PNG, WebP, or GIF).',
+        });
+      }
+
+      const ext = detectSafeImageExtension(buffer);
+      if (!ext) {
+        return res.status(400).json({
+          error: 'Unsupported image format. Please upload a valid JPG, PNG, WebP, or GIF image.',
+        });
+      }
+
+      await fs.promises.mkdir(MEAL_UPLOADS_DIR, { recursive: true });
+      const safeFileName = `meal-${Date.now()}-${crypto.randomBytes(8).toString('hex')}.${ext}`;
+      const targetPath = path.resolve(MEAL_UPLOADS_DIR, safeFileName);
+      if (!targetPath.startsWith(MEAL_UPLOADS_DIR + path.sep)) {
+        return res.status(400).json({ error: 'Invalid upload destination.' });
+      }
+
+      await fs.promises.writeFile(targetPath, buffer, { mode: 0o644 });
+      const imageUrl = `/assets/uploads/${safeFileName}`;
+
+      logAdminAction(admin.id, admin.email, 'UPLOAD_MEAL_PHOTO', 'MEDIA', safeFileName, {
+        sizeBytes: buffer.length,
+        ext,
+      });
+
+      res.status(201).json({
+        imageUrl,
+        fileName: safeFileName,
+        sizeBytes: buffer.length,
+      });
+    } catch (error) {
+      console.error('Meal photo upload error:', error);
+      res.status(500).json({ error: 'Failed to save uploaded meal photo.' });
+    }
+  }
+);
+
+/**
  * POST /api/admin/meals
  */
 router.post('/meals', (req, res) => {
@@ -893,14 +1040,15 @@ router.patch('/meals/:id', (req, res) => {
       }
     }
 
-    let safeImageUrl = null;
+    let nextImageUrl = existing.imageUrl;
     if (imageUrl !== undefined) {
-      safeImageUrl = sanitizeImageUrl(imageUrl);
+      const safeImageUrl = sanitizeImageUrl(imageUrl);
       if (safeImageUrl === false) {
         return res.status(400).json({
           error: 'Image URL must be an https/http link or a local /assets/ image path.',
         });
       }
+      nextImageUrl = safeImageUrl;
     }
 
     const now = new Date().toISOString();
@@ -911,7 +1059,7 @@ router.patch('/meals/:id', (req, res) => {
         description = COALESCE(?, description),
         price = ?,
         vendorId = COALESCE(?, vendorId),
-        imageUrl = COALESCE(?, imageUrl),
+        imageUrl = ?,
         safetyNotes = COALESCE(?, safetyNotes),
         verificationNotes = COALESCE(?, verificationNotes),
         updatedAt = ?
@@ -921,7 +1069,7 @@ router.patch('/meals/:id', (req, res) => {
       typeof description === 'string' ? description.trim().slice(0, 1500) : null,
       priceNum,
       vendorId || null,
-      imageUrl !== undefined ? safeImageUrl : null,
+      nextImageUrl,
       typeof safetyNotes === 'string' ? safetyNotes.trim().slice(0, 1000) : null,
       typeof verificationNotes === 'string' ? verificationNotes.trim().slice(0, 1000) : null,
       now,

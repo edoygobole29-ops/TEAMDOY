@@ -19,6 +19,11 @@ export const BrowseMealsPage = ({
   initialDietary = '',
   onSelectMeal,
   onReportMeal,
+  chosenMealIds,
+  mealChoiceCounts,
+  pendingChoiceIds,
+  onToggleChoice,
+  onSyncMealCounts,
 }) => {
   const [search, setSearch] = useState(initialSearch);
   const [selectedDietary, setSelectedDietary] = useState(
@@ -51,15 +56,19 @@ export const BrowseMealsPage = ({
       if (!res.ok || !data) {
         throw new Error('Failed to load verified meal listings.');
       }
-      setMeals(data.items || []);
+      const items = data.items || [];
+      setMeals(items);
       setTotal(data.total || 0);
       setTotalPages(data.totalPages || 1);
+      if (onSyncMealCounts) {
+        onSyncMealCounts(items);
+      }
     } catch (err) {
       setError(err.message || 'Error fetching meals.');
     } finally {
       setLoading(false);
     }
-  }, [search, selectedDietary, maxPrice, sort, page, limit]);
+  }, [search, selectedDietary, maxPrice, sort, page, limit, onSyncMealCounts]);
 
   useEffect(() => {
     fetchMeals();
@@ -259,6 +268,10 @@ export const BrowseMealsPage = ({
               <MealCard
                 key={meal.id}
                 meal={meal}
+                isChosen={chosenMealIds?.has(meal.id) || false}
+                choiceCount={mealChoiceCounts?.[meal.id] ?? meal.choiceCount ?? 0}
+                choiceLoading={pendingChoiceIds?.has(meal.id) || false}
+                onToggleChoice={onToggleChoice}
                 onSelect={onSelectMeal}
                 onReport={onReportMeal}
               />

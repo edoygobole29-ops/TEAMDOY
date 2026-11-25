@@ -1,6 +1,7 @@
 import 'dotenv/config';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import publicRoutes from './src/api/routes-public.js';
@@ -41,6 +42,24 @@ async function startServer() {
     console.error('Database startup error:', err);
   }
 
+  // Serve uploaded meal photos from .data/uploads
+  const uploadsDir = path.resolve(process.cwd(), '.data', 'uploads');
+  fs.mkdirSync(uploadsDir, { recursive: true });
+  app.use(
+    '/assets/uploads',
+    express.static(uploadsDir, {
+      index: false,
+      maxAge: '7d',
+      setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      },
+    })
+  );
+  app.use('/assets/uploads', (_req, res) => {
+    res.status(404).end();
+  });
+
   app.use(express.json({ limit: '256kb' }));
 
   // Mount API Endpoints
@@ -70,6 +89,9 @@ async function startServer() {
   app.use((err, _req, res, _next) => {
     if (err?.type === 'entity.parse.failed') {
       return res.status(400).json({ error: 'Invalid JSON request payload.' });
+    }
+    if (err?.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Uploaded file exceeds the 5 MB size limit.' });
     }
     console.error('Unhandled server error:', err);
     res.status(500).json({ error: 'An unexpected internal error occurred. Please try again later.' });

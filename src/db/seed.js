@@ -97,7 +97,13 @@ export function seedDatabase(force = false) {
     const existingOwner = db
       .prepare(`SELECT passwordHash FROM admins WHERE LOWER(email) = ?`)
       .get(ownerEmail);
-    if (existingOwner?.passwordHash && existingOwner.passwordHash.startsWith('scrypt:')) {
+    if (
+      existingOwner?.passwordHash &&
+      (existingOwner.passwordHash.startsWith('scrypt:') ||
+        existingOwner.passwordHash.startsWith('$2a$') ||
+        existingOwner.passwordHash.startsWith('$2b$') ||
+        existingOwner.passwordHash.startsWith('$2y$'))
+    ) {
       preservedPasswordHash = existingOwner.passwordHash;
     }
 

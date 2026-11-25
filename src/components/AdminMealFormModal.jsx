@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { X, AlertCircle } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { X, AlertCircle, Upload, Image as ImageIcon, Trash2, Loader2 } from 'lucide-react';
 import { parseJsonResponse } from '../utils/safeFetchJson.js';
 
 const AVAILABLE_DIETARY = [
@@ -62,6 +62,11 @@ export const AdminMealFormModal = ({
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [uploadedFileName, setUploadedFileName] = useState('');
+  const [previewError, setPreviewError] = useState(false);
+  const fileInputRef = useRef(null);
 
   // Inline new campus stall creation
   const [showNewStallForm, setShowNewStallForm] = useState(false);
@@ -74,6 +79,107 @@ export const AdminMealFormModal = ({
       setVendorId(vendors[0].id);
     }
   }, [vendors, vendorId]);
+
+  const prepareImageForUpload = async (file) => {
+    if (file.type === 'image/gif' || file.size <= 900 * 1024) {
+      return { blob: file, contentType: file.type || 'application/octet-stream' };
+    }
+
+    try {
+      const bitmapUrl = URL.createObjectURL(file);
+      const img = await new Promise((resolve, reject) => {
+        const imageEl = new window.Image();
+        imageEl.onload = () => resolve(imageEl);
+        imageEl.onerror = () => reject(new Error('Could not decode image file.'));
+        imageEl.src = bitmapUrl;
+      });
+      URL.revokeObjectURL(bitmapUrl);
+
+      const maxEdge = 1400;
+      const scale = Math.min(1, maxEdge / Math.max(img.width || 1, img.height || 1));
+      const targetWidth = Math.max(1, Math.round(img.width * scale));
+      const targetHeight = Math.max(1, Math.round(img.height * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return { blob: file, contentType: file.type || 'application/octet-stream' };
+      }
+
+      ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+      const outputType = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
+      const compressedBlob = await new Promise((resolve) =>
+        canvas.toBlob((b) => resolve(b), outputType, 0.86)
+      );
+
+      if (compressedBlob && compressedBlob.size > 0 && compressedBlob.size < file.size) {
+        return { blob: compressedBlob, contentType: outputType };
+      }
+      return { blob: file, contentType: file.type || 'application/octet-stream' };
+    } catch (_err) {
+      return { blob: file, contentType: file.type || 'application/octet-stream' };
+    }
+  };
+
+  const handlePhotoFileSelected = async (file) => {
+    if (!file) return;
+    setError(null);
+
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+    if (!allowedTypes.has(file.type)) {
+      setError('Please select a JPG, PNG, WebP, or GIF image file.');
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      setError('Image file is too large. Please select an image under 15 MB.');
+      return;
+    }
+
+    setUploadingPhoto(true);
+    try {
+      const { blob, contentType } = await prepareImageForUpload(file);
+      if (blob.size > 5 * 1024 * 1024) {
+        throw new Error('Processed image exceeds the 5 MB upload limit. Please pick a smaller image.');
+      }
+
+      const res = await fetch('/api/admin/uploads/meal-photo', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': contentType,
+        },
+        body: blob,
+      });
+
+      const { data } = await parseJsonResponse(res);
+      if (!res.ok || !data?.imageUrl) {
+        throw new Error(data?.error || 'Failed to upload meal photo.');
+      }
+
+      setImageUrl(data.imageUrl);
+      setUploadedFileName(file.name);
+      setPreviewError(false);
+    } catch (err) {
+      setError(err.message || 'Could not upload the selected image.');
+    } finally {
+      setUploadingPhoto(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+    }
+  };
+
+  const handleRemovePhoto = () => {
+    setImageUrl('');
+    setUploadedFileName('');
+    setPreviewError(false);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
   const handleAddIngredient = (rawValue = newIngredient) => {
     const trimmed = rawValue.trim();
@@ -194,7 +300,7 @@ export const AdminMealFormModal = ({
         description: description.trim(),
         price: priceNum,
         vendorId: resolvedVendorId,
-        imageUrl: imageUrl.trim() || undefined,
+        imageUrl: isEdit ? imageUrl.trim() || null : imageUrl.trim() || undefined,
         safetyNotes: safetyNotes.trim() || undefined,
         verificationNotes: verificationNotes.trim() || undefined,
         ingredients: finalIngredients,
@@ -475,14 +581,14 @@ export const AdminMealFormModal = ({
             />
           </div>
 
-          {/* Optional Description & Photo URL disclosure */}
+          {/* Optional Description & Photo Upload disclosure */}
           <div>
             <button
               type="button"
               onClick={() => setShowOptionalMedia((v) => !v)}
               className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline"
             >
-              {showOptionalMedia ? 'Hide meal description & photo path' : 'Edit meal description & photo path (optional)'}
+              {showOptionalMedia ? 'Hide meal description & photo' : 'Edit meal description & photo (optional)'}
             </button>
             {showOptionalMedia && (
               <div className="mt-2.5 space-y-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200">
@@ -499,16 +605,110 @@ export const AdminMealFormModal = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1">
-                    Photo Path / URL
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-600 mb-1.5">
+                    Meal Photo
                   </label>
                   <input
-                    type="text"
-                    value={imageUrl}
-                    onChange={(e) => setImageUrl(e.target.value)}
-                    placeholder="/assets/aistudio/... or https://..."
-                    className="w-full px-3 py-2 rounded-xl border border-stone-300 bg-white text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) handlePhotoFileSelected(file);
+                    }}
+                    className="hidden"
                   />
+
+                  {!imageUrl ? (
+                    <button
+                      type="button"
+                      disabled={uploadingPhoto}
+                      onClick={() => fileInputRef.current?.click()}
+                      onDragOver={(e) => {
+                        e.preventDefault();
+                        setDragActive(true);
+                      }}
+                      onDragLeave={() => setDragActive(false)}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        setDragActive(false);
+                        const file = e.dataTransfer?.files?.[0];
+                        if (file) handlePhotoFileSelected(file);
+                      }}
+                      className={`w-full rounded-xl border-2 border-dashed px-4 py-5 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer disabled:opacity-60 disabled:cursor-wait ${
+                        dragActive
+                          ? 'border-[#00895A] bg-emerald-50/70'
+                          : 'border-stone-300 bg-white hover:border-[#00895A] hover:bg-emerald-50/30'
+                      }`}
+                    >
+                      {uploadingPhoto ? (
+                        <>
+                          <Loader2 className="w-5 h-5 text-[#00895A] animate-spin" />
+                          <span className="text-xs font-semibold text-stone-700">
+                            Uploading meal photo...
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Upload className="w-5 h-5 text-[#00895A]" />
+                          <span className="text-xs font-semibold text-stone-800">
+                            Click or drop an image to upload
+                          </span>
+                          <span className="text-[11px] text-stone-500">
+                            JPG, PNG, WebP, or GIF up to 5 MB
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-3 p-2.5 rounded-xl border border-stone-200 bg-white">
+                      <div className="w-16 h-16 rounded-lg overflow-hidden bg-stone-100 border border-stone-200 shrink-0 flex items-center justify-center">
+                        {!previewError ? (
+                          <img
+                            src={imageUrl}
+                            alt={name || 'Meal photo preview'}
+                            referrerPolicy="no-referrer"
+                            onError={() => setPreviewError(true)}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <ImageIcon className="w-5 h-5 text-stone-400" />
+                        )}
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="text-xs font-semibold text-stone-800 truncate">
+                          {uploadedFileName || 'Meal photo attached'}
+                        </p>
+                        <p className="text-[11px] text-stone-500 mt-0.5">
+                          Ready to save with listing
+                        </p>
+                        <div className="flex flex-wrap items-center gap-2 mt-2">
+                          <button
+                            type="button"
+                            disabled={uploadingPhoto}
+                            onClick={() => fileInputRef.current?.click()}
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-[11px] font-semibold text-stone-700 transition disabled:opacity-50"
+                          >
+                            {uploadingPhoto ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Upload className="w-3 h-3" />
+                            )}
+                            <span>{uploadingPhoto ? 'Uploading...' : 'Replace Photo'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            disabled={uploadingPhoto}
+                            onClick={handleRemovePhoto}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-[11px] font-semibold text-rose-700 transition disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -529,10 +729,10 @@ export const AdminMealFormModal = ({
             </button>
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || uploadingPhoto}
               className="px-5 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
             >
-              {loading ? 'Saving...' : isEdit ? 'Save Changes' : 'Save Draft Meal'}
+              {loading ? 'Saving...' : uploadingPhoto ? 'Uploading Photo...' : isEdit ? 'Save Changes' : 'Save Draft Meal'}
             </button>
 
             {isEdit && onArchive && meal.status !== 'ARCHIVED' && (

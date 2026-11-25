@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
 import { db } from '../db/database.js';
 
 // Single authorized owner for Admin Dashboard access
@@ -31,16 +32,34 @@ export function hashPassword(password) {
   return `scrypt:${salt}:${derived}`;
 }
 
+export function isValidPasswordHash(storedHash) {
+  if (typeof storedHash !== 'string' || !storedHash) return false;
+  return (
+    storedHash.startsWith('scrypt:') ||
+    storedHash.startsWith('$2a$') ||
+    storedHash.startsWith('$2b$') ||
+    storedHash.startsWith('$2y$')
+  );
+}
+
 /**
- * Constant-time verification of a password against a stored scrypt hash
+ * Constant-time verification of a password against a stored scrypt or bcrypt hash
  */
 export function verifyPassword(password, storedHash) {
-  if (
-    typeof password !== 'string' ||
-    typeof storedHash !== 'string' ||
-    !storedHash.startsWith('scrypt:')
-  ) {
+  if (typeof password !== 'string' || !isValidPasswordHash(storedHash)) {
     return false;
+  }
+
+  if (
+    storedHash.startsWith('$2a$') ||
+    storedHash.startsWith('$2b$') ||
+    storedHash.startsWith('$2y$')
+  ) {
+    try {
+      return bcrypt.compareSync(password, storedHash);
+    } catch (_e) {
+      return false;
+    }
   }
 
   const parts = storedHash.split(':');

@@ -188,7 +188,13 @@ export function initializeDatabase() {
     `UPDATE admin_audit_logs SET adminEmail = ? WHERE LOWER(adminEmail) = 'edoygobole29@gmail.com'`
   ).run(ownerEmail);
   db.prepare(
-    `UPDATE admins SET passwordHash = NULL WHERE passwordHash IS NOT NULL AND passwordHash NOT LIKE 'scrypt:%'`
+    `UPDATE admins
+     SET passwordHash = NULL
+     WHERE passwordHash IS NOT NULL
+       AND passwordHash NOT LIKE 'scrypt:%'
+       AND passwordHash NOT LIKE '$2a$%'
+       AND passwordHash NOT LIKE '$2b$%'
+       AND passwordHash NOT LIKE '$2y$%'`
   ).run();
   db.prepare(`DELETE FROM admins WHERE LOWER(email) != ?`).run(ownerEmail);
 }

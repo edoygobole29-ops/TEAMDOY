@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
 );
 
 -- 3. Row Level Security (RLS)
+ALTER TABLE public.admins ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.admin_audit_logs ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meals ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_reports ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_choices ENABLE ROW LEVEL SECURITY;

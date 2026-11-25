@@ -1,44 +1,22 @@
-import React, { useState } from 'react';
-import { X, AlertTriangle } from 'lucide-react';
+import React from 'react';
+import { X, AlertTriangle, Check } from 'lucide-react';
 
 export const MealDetailModal = ({
   meal,
+  isChosen = false,
+  choiceCount,
+  choiceLoading = false,
+  onToggleChoice,
   onClose,
   onReport,
-  onChoiceRecorded,
 }) => {
   if (!meal) return null;
 
-  const [chosen, setChosen] = useState(false);
-  const [choiceLoading, setChoiceLoading] = useState(false);
-  const [choiceCount, setChoiceCount] = useState(meal.choiceCount || 0);
+  const currentChoiceCount = choiceCount ?? meal.choiceCount ?? 0;
 
   const handleChoice = async () => {
-    if (choiceLoading || chosen) return;
-    setChoiceLoading(true);
-    try {
-      const dedupToken =
-        localStorage.getItem('cmg_student_token') ||
-        'tok_' + Math.random().toString(36).substring(2, 10);
-      localStorage.setItem('cmg_student_token', dedupToken);
-
-      const res = await fetch(`/api/meals/${meal.id}/choices`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ dedupToken }),
-      });
-
-      if (res.ok) {
-        const data = await res.json();
-        setChosen(true);
-        setChoiceCount(data.choiceCount);
-        if (onChoiceRecorded) onChoiceRecorded(meal.id, data.choiceCount);
-      }
-    } catch (err) {
-      console.error('Choice error:', err);
-    } finally {
-      setChoiceLoading(false);
-    }
+    if (choiceLoading || !onToggleChoice) return;
+    await onToggleChoice(meal);
   };
 
   const formattedDate = meal.verifiedAt
@@ -213,16 +191,23 @@ export const MealDetailModal = ({
           <button
             type="button"
             onClick={handleChoice}
-            disabled={chosen || choiceLoading}
-            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition shadow-2xs ${
-              chosen
-                ? 'bg-emerald-100 text-emerald-800 cursor-default'
+            disabled={choiceLoading}
+            aria-pressed={isChosen}
+            className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold transition shadow-2xs tabular-nums whitespace-nowrap disabled:opacity-60 ${
+              isChosen
+                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
                 : 'bg-[#059669] hover:bg-[#047857] text-white active:scale-95'
             }`}
+            title={isChosen ? 'Click to unchoose this meal' : 'Record that you chose this meal'}
           >
-            <span>
-              {chosen ? `Meal Choice Recorded (${choiceCount})` : `I Chose This Meal (${choiceCount})`}
-            </span>
+            {isChosen ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Chosen ({currentChoiceCount}) · Undo</span>
+              </>
+            ) : (
+              <span>I Chose This Meal ({currentChoiceCount})</span>
+            )}
           </button>
 
           <span className="text-xs text-stone-400 hidden sm:inline">
