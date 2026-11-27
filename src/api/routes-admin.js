@@ -21,7 +21,11 @@ import {
 } from '../db/state-machine.js';
 import { seedDatabase } from '../db/seed.js';
 import { supabaseAdmin, supabasePgPool } from '../db/supabase.js';
-import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
+import {
+  triggerBackgroundSupabaseSync,
+  deleteMealFromSupabase,
+  syncLocalToSupabase,
+} from '../db/supabase-sync.js';
 
 const router = Router();
 const MEAL_UPLOADS_DIR = path.resolve(process.cwd(), '.data', 'uploads');
@@ -1051,6 +1055,20 @@ router.patch('/meals/:id', (req, res) => {
       nextImageUrl = safeImageUrl;
     }
 
+    const nextSafetyNotes =
+      safetyNotes !== undefined
+        ? typeof safetyNotes === 'string' && safetyNotes.trim()
+          ? safetyNotes.trim().slice(0, 1000)
+          : null
+        : existing.safetyNotes;
+
+    const nextVerificationNotes =
+      verificationNotes !== undefined
+        ? typeof verificationNotes === 'string' && verificationNotes.trim()
+          ? verificationNotes.trim().slice(0, 1000)
+          : null
+        : existing.verificationNotes;
+
     const now = new Date().toISOString();
 
     db.prepare(
@@ -1060,8 +1078,8 @@ router.patch('/meals/:id', (req, res) => {
         price = ?,
         vendorId = COALESCE(?, vendorId),
         imageUrl = ?,
-        safetyNotes = COALESCE(?, safetyNotes),
-        verificationNotes = COALESCE(?, verificationNotes),
+        safetyNotes = ?,
+        verificationNotes = ?,
         updatedAt = ?
       WHERE id = ?`
     ).run(
@@ -1070,8 +1088,8 @@ router.patch('/meals/:id', (req, res) => {
       priceNum,
       vendorId || null,
       nextImageUrl,
-      typeof safetyNotes === 'string' ? safetyNotes.trim().slice(0, 1000) : null,
-      typeof verificationNotes === 'string' ? verificationNotes.trim().slice(0, 1000) : null,
+      nextSafetyNotes,
+      nextVerificationNotes,
       now,
       id
     );
@@ -1381,6 +1399,7 @@ router.delete('/meals/:id', (req, res) => {
       vendorId: meal.vendorId,
     });
 
+    deleteMealFromSupabase(id).catch(() => {});
     triggerBackgroundSupabaseSync();
     res.json({
       success: true,
@@ -1533,7 +1552,7 @@ router.patch('/reports/:id', (req, res) => {
 router.post('/seed-reset', (_req, res) => {
   try {
     seedDatabase(true);
-    triggerBackgroundSupabaseSync();
+    syncLocalToSupabase({ pruneRemote: true }).catch(() => {});
     res.json({ success: true, message: 'Sample demonstration data reloaded.' });
   } catch (error) {
     console.error('Error resetting seed data:', error);

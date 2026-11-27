@@ -81,7 +81,7 @@ export async function checkSupabaseStatus() {
 
 let syncInFlight = null;
 
-async function syncViaPgPool() {
+async function syncViaPgPool(pruneRemote = false) {
   const client = await supabasePgPool.connect();
   try {
     await client.query('BEGIN');
@@ -238,12 +238,14 @@ async function syncViaPgPool() {
       );
     }
 
-    // 5. Prune stale meals & stale vendors
-    if (localMealIds.length > 0) {
-      await client.query(`DELETE FROM public.meals WHERE NOT (id = ANY($1::text[]))`, [localMealIds]);
-    }
-    if (localVendorIds.length > 0) {
-      await client.query(`DELETE FROM public.vendors WHERE NOT (id = ANY($1::text[]))`, [localVendorIds]);
+    // 5. Only prune remote meals/vendors when explicitly requested (e.g., admin seed-reset)
+    if (pruneRemote) {
+      if (localMealIds.length > 0) {
+        await client.query(`DELETE FROM public.meals WHERE NOT (id = ANY($1::text[]))`, [localMealIds]);
+      }
+      if (localVendorIds.length > 0) {
+        await client.query(`DELETE FROM public.vendors WHERE NOT (id = ANY($1::text[]))`, [localVendorIds]);
+      }
     }
 
     // 6. Sync junction tables
@@ -394,7 +396,8 @@ async function syncViaPgPool() {
 /**
  * Full mirror from local SQLite database to Supabase
  */
-export async function syncLocalToSupabase() {
+export async function syncLocalToSupabase(options = {}) {
+  const { pruneRemote = false } = options;
   if (syncInFlight) {
     return syncInFlight;
   }
@@ -410,7 +413,7 @@ export async function syncLocalToSupabase() {
 
     try {
       if (!supabaseAdmin && supabasePgPool) {
-        return await syncViaPgPool();
+        return await syncViaPgPool(pruneRemote);
       }
 
       // 1. Sync Admins (preserve valid bcrypt/scrypt hashes in Supabase; scrub plaintext)
@@ -598,33 +601,37 @@ export async function syncLocalToSupabase() {
         );
       }
 
-      // 7. Prune stale meals & stale vendors
-      const existingSupaMealsRes = assertNoError(
-        await supabaseAdmin.from('meals').select('id'),
-        'Fetch Supabase meal IDs'
-      );
-      const staleMealIds = (existingSupaMealsRes.data || [])
-        .map((m) => m.id)
-        .filter((id) => !localMealIds.has(id));
-      if (staleMealIds.length > 0) {
-        assertNoError(
-          await supabaseAdmin.from('meals').delete().in('id', staleMealIds),
-          'Delete stale meals'
+      // 7. Only prune remote meals/vendors when explicitly requested (e.g., admin seed-reset)
+      let staleMealIds = [];
+      let staleVendorIds = [];
+      if (pruneRemote) {
+        const existingSupaMealsRes = assertNoError(
+          await supabaseAdmin.from('meals').select('id'),
+          'Fetch Supabase meal IDs'
         );
-      }
+        staleMealIds = (existingSupaMealsRes.data || [])
+          .map((m) => m.id)
+          .filter((id) => !localMealIds.has(id));
+        if (staleMealIds.length > 0) {
+          assertNoError(
+            await supabaseAdmin.from('meals').delete().in('id', staleMealIds),
+            'Delete stale meals'
+          );
+        }
 
-      const existingSupaVendorsRes = assertNoError(
-        await supabaseAdmin.from('vendors').select('id'),
-        'Fetch Supabase vendor IDs'
-      );
-      const staleVendorIds = (existingSupaVendorsRes.data || [])
-        .map((v) => v.id)
-        .filter((id) => !localVendorIds.has(id));
-      if (staleVendorIds.length > 0) {
-        assertNoError(
-          await supabaseAdmin.from('vendors').delete().in('id', staleVendorIds),
-          'Delete stale vendors'
+        const existingSupaVendorsRes = assertNoError(
+          await supabaseAdmin.from('vendors').select('id'),
+          'Fetch Supabase vendor IDs'
         );
+        staleVendorIds = (existingSupaVendorsRes.data || [])
+          .map((v) => v.id)
+          .filter((id) => !localVendorIds.has(id));
+        if (staleVendorIds.length > 0) {
+          assertNoError(
+            await supabaseAdmin.from('vendors').delete().in('id', staleVendorIds),
+            'Delete stale vendors'
+          );
+        }
       }
 
       // 8. Sync Junctions
@@ -827,6 +834,416 @@ export async function syncLocalToSupabase() {
   })();
 
   return syncInFlight;
+}
+
+/**
+ * Explicitly deletes a single meal from Supabase when deleted by an admin
+ */
+export async function deleteMealFromSupabase(mealId) {
+  if (!mealId || (!supabaseAdmin && !supabasePgPool)) return;
+  try {
+    if (supabaseAdmin) {
+      const { error } = await supabaseAdmin.from('meals').delete().eq('id', mealId);
+      if (error) {
+        console.warn('Supabase meal delete warning:', error.message);
+      }
+      return;
+    }
+    if (supabasePgPool) {
+      await supabasePgPool.query(`DELETE FROM public.meals WHERE id = $1`, [mealId]);
+    }
+  } catch (err) {
+    console.warn('Supabase meal delete warning:', err?.message || err);
+  }
+}
+
+/**
+ * Restores meals, vendors, choices, reports, and audit logs from Supabase into local SQLite
+ * on startup so container restarts never lose user-created menus or overwrite Supabase.
+ */
+export async function restoreFromSupabaseToLocal() {
+  const status = await checkSupabaseStatus();
+  if (!status.connected || !status.hasTables) {
+    return { success: false, restoredMeals: 0, message: status.message };
+  }
+
+  try {
+    let remote = null;
+
+    if (supabaseAdmin) {
+      const [
+        vendorsRes,
+        ingredientsRes,
+        allergensRes,
+        dietaryRes,
+        mealsRes,
+        mealIngsRes,
+        mealAlgsRes,
+        mealDietRes,
+        reportsRes,
+        choicesRes,
+        auditRes,
+      ] = await Promise.all([
+        supabaseAdmin.from('vendors').select('*'),
+        supabaseAdmin.from('ingredients').select('*'),
+        supabaseAdmin.from('allergens').select('*'),
+        supabaseAdmin.from('dietary_restrictions').select('*'),
+        supabaseAdmin.from('meals').select('*'),
+        supabaseAdmin.from('meal_ingredients').select('*'),
+        supabaseAdmin.from('meal_allergens').select('*'),
+        supabaseAdmin.from('meal_dietary_restrictions').select('*'),
+        supabaseAdmin.from('meal_reports').select('*'),
+        supabaseAdmin.from('meal_choices').select('*'),
+        supabaseAdmin.from('admin_audit_logs').select('*'),
+      ]);
+
+      remote = {
+        vendors: assertNoError(vendorsRes, 'Restore vendors').data || [],
+        ingredients: assertNoError(ingredientsRes, 'Restore ingredients').data || [],
+        allergens: assertNoError(allergensRes, 'Restore allergens').data || [],
+        dietary: assertNoError(dietaryRes, 'Restore dietary_restrictions').data || [],
+        meals: assertNoError(mealsRes, 'Restore meals').data || [],
+        mealIngredients: assertNoError(mealIngsRes, 'Restore meal_ingredients').data || [],
+        mealAllergens: assertNoError(mealAlgsRes, 'Restore meal_allergens').data || [],
+        mealDietary: assertNoError(mealDietRes, 'Restore meal_dietary_restrictions').data || [],
+        reports: assertNoError(reportsRes, 'Restore meal_reports').data || [],
+        choices: assertNoError(choicesRes, 'Restore meal_choices').data || [],
+        auditLogs: assertNoError(auditRes, 'Restore admin_audit_logs').data || [],
+      };
+    } else if (supabasePgPool) {
+      const [
+        vendorsRes,
+        ingredientsRes,
+        allergensRes,
+        dietaryRes,
+        mealsRes,
+        mealIngsRes,
+        mealAlgsRes,
+        mealDietRes,
+        reportsRes,
+        choicesRes,
+        auditRes,
+      ] = await Promise.all([
+        supabasePgPool.query('SELECT * FROM public.vendors'),
+        supabasePgPool.query('SELECT * FROM public.ingredients'),
+        supabasePgPool.query('SELECT * FROM public.allergens'),
+        supabasePgPool.query('SELECT * FROM public.dietary_restrictions'),
+        supabasePgPool.query('SELECT * FROM public.meals'),
+        supabasePgPool.query('SELECT * FROM public.meal_ingredients'),
+        supabasePgPool.query('SELECT * FROM public.meal_allergens'),
+        supabasePgPool.query('SELECT * FROM public.meal_dietary_restrictions'),
+        supabasePgPool.query('SELECT * FROM public.meal_reports'),
+        supabasePgPool.query('SELECT * FROM public.meal_choices'),
+        supabasePgPool.query('SELECT * FROM public.admin_audit_logs'),
+      ]);
+
+      remote = {
+        vendors: vendorsRes.rows || [],
+        ingredients: ingredientsRes.rows || [],
+        allergens: allergensRes.rows || [],
+        dietary: dietaryRes.rows || [],
+        meals: mealsRes.rows || [],
+        mealIngredients: mealIngsRes.rows || [],
+        mealAllergens: mealAlgsRes.rows || [],
+        mealDietary: mealDietRes.rows || [],
+        reports: reportsRes.rows || [],
+        choices: choicesRes.rows || [],
+        auditLogs: auditRes.rows || [],
+      };
+    }
+
+    if (!remote || remote.meals.length === 0) {
+      return { success: true, restoredMeals: 0 };
+    }
+
+    const primaryAdmin = db.prepare(`SELECT id FROM admins LIMIT 1`).get();
+    const fallbackAdminId = primaryAdmin?.id || null;
+    const localAdminIds = new Set(
+      db
+        .prepare(`SELECT id FROM admins`)
+        .all()
+        .map((a) => a.id)
+    );
+    const resolveLocalAdminId = (id) =>
+      id && localAdminIds.has(id) ? id : fallbackAdminId;
+
+    let restoredMeals = 0;
+
+    db.transaction(() => {
+      // 1. Vendors
+      const upsertVendor = db.prepare(`
+        INSERT INTO vendors (id, name, location, description, contactPhone, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          name = excluded.name,
+          location = excluded.location,
+          description = excluded.description,
+          contactPhone = excluded.contactPhone,
+          updatedAt = excluded.updatedAt
+        WHERE excluded.updatedAt >= vendors.updatedAt
+      `);
+      for (const v of remote.vendors) {
+        const createdAt = v.created_at || new Date().toISOString();
+        const updatedAt = v.updated_at || createdAt;
+        upsertVendor.run(
+          v.id,
+          v.name,
+          v.location,
+          v.description || null,
+          v.contact_phone || null,
+          createdAt,
+          updatedAt
+        );
+      }
+
+      // 2. Reference tables mapped by lowercase name
+      const ingIdMap = new Map();
+      const localIngs = db.prepare(`SELECT id, name FROM ingredients`).all();
+      const localIngByName = new Map(localIngs.map((i) => [i.name.trim().toLowerCase(), i.id]));
+      const insertIng = db.prepare(`INSERT OR IGNORE INTO ingredients (id, name) VALUES (?, ?)`);
+      for (const ing of remote.ingredients) {
+        const key = String(ing.name || '').trim().toLowerCase();
+        if (!key) continue;
+        let localId = localIngByName.get(key);
+        if (!localId) {
+          localId = ing.id;
+          insertIng.run(localId, String(ing.name).trim());
+          localIngByName.set(key, localId);
+        }
+        ingIdMap.set(ing.id, localId);
+      }
+
+      const algIdMap = new Map();
+      const localAlgs = db.prepare(`SELECT id, name FROM allergens`).all();
+      const localAlgByName = new Map(localAlgs.map((a) => [a.name.trim().toLowerCase(), a.id]));
+      const insertAlg = db.prepare(
+        `INSERT OR IGNORE INTO allergens (id, name, description) VALUES (?, ?, ?)`
+      );
+      for (const a of remote.allergens) {
+        const key = String(a.name || '').trim().toLowerCase();
+        if (!key) continue;
+        let localId = localAlgByName.get(key);
+        if (!localId) {
+          localId = a.id;
+          insertAlg.run(localId, String(a.name).trim(), a.description || null);
+          localAlgByName.set(key, localId);
+        }
+        algIdMap.set(a.id, localId);
+      }
+
+      const dietIdMap = new Map();
+      const localDiets = db.prepare(`SELECT id, name FROM dietary_restrictions`).all();
+      const localDietByName = new Map(localDiets.map((d) => [d.name.trim().toLowerCase(), d.id]));
+      const insertDiet = db.prepare(
+        `INSERT OR IGNORE INTO dietary_restrictions (id, name, description) VALUES (?, ?, ?)`
+      );
+      for (const d of remote.dietary) {
+        const key = String(d.name || '').trim().toLowerCase();
+        if (!key) continue;
+        let localId = localDietByName.get(key);
+        if (!localId) {
+          localId = d.id;
+          insertDiet.run(localId, String(d.name).trim(), d.description || null);
+          localDietByName.set(key, localId);
+        }
+        dietIdMap.set(d.id, localId);
+      }
+
+      // 3. Meals (insert missing meals and update stale local meals from Supabase)
+      const localMealUpdatedMap = new Map(
+        db
+          .prepare(`SELECT id, updatedAt FROM meals`)
+          .all()
+          .map((m) => [m.id, m.updatedAt])
+      );
+      const localVendorIds = new Set(
+        db
+          .prepare(`SELECT id FROM vendors`)
+          .all()
+          .map((v) => v.id)
+      );
+
+      const upsertMeal = db.prepare(`
+        INSERT INTO meals (
+          id, vendorId, name, description, price, imageUrl, status,
+          verificationNotes, verifiedByAdminId, verifiedAt, safetyNotes,
+          isSampleSeed, createdAt, updatedAt, archivedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          vendorId = excluded.vendorId,
+          name = excluded.name,
+          description = excluded.description,
+          price = excluded.price,
+          imageUrl = excluded.imageUrl,
+          status = excluded.status,
+          verificationNotes = excluded.verificationNotes,
+          verifiedByAdminId = excluded.verifiedByAdminId,
+          verifiedAt = excluded.verifiedAt,
+          safetyNotes = excluded.safetyNotes,
+          isSampleSeed = excluded.isSampleSeed,
+          updatedAt = excluded.updatedAt,
+          archivedAt = excluded.archivedAt
+      `);
+
+      const restoredOrUpdatedMealIds = new Set();
+
+      for (const m of remote.meals) {
+        if (!localVendorIds.has(m.vendor_id)) continue;
+        const createdAt = m.created_at || new Date().toISOString();
+        const updatedAt = m.updated_at || createdAt;
+        const localUpdatedAt = localMealUpdatedMap.get(m.id);
+
+        if (!localUpdatedAt || updatedAt >= localUpdatedAt) {
+          upsertMeal.run(
+            m.id,
+            m.vendor_id,
+            m.name,
+            m.description ?? '',
+            Number(m.price ?? 0),
+            m.image_url || null,
+            m.status || 'DRAFT',
+            m.verification_notes || null,
+            m.verified_by_admin_id ? resolveLocalAdminId(m.verified_by_admin_id) : null,
+            m.verified_at || null,
+            m.safety_notes || null,
+            m.is_sample_seed ?? 0,
+            createdAt,
+            updatedAt,
+            m.archived_at || null
+          );
+          restoredOrUpdatedMealIds.add(m.id);
+          if (!localUpdatedAt) {
+            restoredMeals += 1;
+          }
+        }
+      }
+
+      // 4. Junctions for restored/updated meals
+      if (restoredOrUpdatedMealIds.size > 0) {
+        const clearIng = db.prepare(`DELETE FROM meal_ingredients WHERE mealId = ?`);
+        const insertMealIng = db.prepare(
+          `INSERT OR IGNORE INTO meal_ingredients (mealId, ingredientId, isKeyIngredient) VALUES (?, ?, ?)`
+        );
+        const clearAlg = db.prepare(`DELETE FROM meal_allergens WHERE mealId = ?`);
+        const insertMealAlg = db.prepare(
+          `INSERT OR IGNORE INTO meal_allergens (mealId, allergenId, severity) VALUES (?, ?, ?)`
+        );
+        const clearDiet = db.prepare(`DELETE FROM meal_dietary_restrictions WHERE mealId = ?`);
+        const insertMealDiet = db.prepare(
+          `INSERT OR IGNORE INTO meal_dietary_restrictions (mealId, dietaryId, verifiedByAdminId, reviewNotes, isVerified) VALUES (?, ?, ?, ?, ?)`
+        );
+
+        for (const mealId of restoredOrUpdatedMealIds) {
+          clearIng.run(mealId);
+          clearAlg.run(mealId);
+          clearDiet.run(mealId);
+        }
+
+        for (const r of remote.mealIngredients) {
+          if (!restoredOrUpdatedMealIds.has(r.meal_id)) continue;
+          const localIngId = ingIdMap.get(r.ingredient_id);
+          if (localIngId) {
+            insertMealIng.run(r.meal_id, localIngId, r.is_key_ingredient ?? 0);
+          }
+        }
+
+        for (const r of remote.mealAllergens) {
+          if (!restoredOrUpdatedMealIds.has(r.meal_id)) continue;
+          const localAlgId = algIdMap.get(r.allergen_id);
+          if (localAlgId) {
+            insertMealAlg.run(r.meal_id, localAlgId, r.severity || 'CONTAINS');
+          }
+        }
+
+        for (const r of remote.mealDietary) {
+          if (!restoredOrUpdatedMealIds.has(r.meal_id)) continue;
+          const localDietId = dietIdMap.get(r.dietary_id);
+          if (localDietId) {
+            insertMealDiet.run(
+              r.meal_id,
+              localDietId,
+              r.verified_by_admin_id ? resolveLocalAdminId(r.verified_by_admin_id) : null,
+              r.review_notes || null,
+              r.is_verified ?? 1
+            );
+          }
+        }
+      }
+
+      // 5. Choices, Reports, Audit logs (insert if missing locally)
+      const currentMealIds = new Set(
+        db
+          .prepare(`SELECT id FROM meals`)
+          .all()
+          .map((m) => m.id)
+      );
+
+      const insertChoice = db.prepare(
+        `INSERT OR IGNORE INTO meal_choices (id, mealId, dedupToken, createdAt) VALUES (?, ?, ?, ?)`
+      );
+      for (const c of remote.choices) {
+        if (!currentMealIds.has(c.meal_id)) continue;
+        insertChoice.run(c.id, c.meal_id, c.dedup_token || null, c.created_at || new Date().toISOString());
+      }
+
+      const insertReport = db.prepare(`
+        INSERT OR IGNORE INTO meal_reports (
+          id, referenceCode, mealId, category, description, optionalContact,
+          status, adminNotes, resolvedByAdminId, resolvedAt, submittedAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const r of remote.reports) {
+        if (!currentMealIds.has(r.meal_id)) continue;
+        insertReport.run(
+          r.id,
+          r.reference_code,
+          r.meal_id,
+          r.category,
+          r.description,
+          r.optional_contact || null,
+          r.status || 'PENDING',
+          r.admin_notes || null,
+          r.resolved_by_admin_id ? resolveLocalAdminId(r.resolved_by_admin_id) : null,
+          r.resolved_at || null,
+          r.submitted_at || new Date().toISOString()
+        );
+      }
+
+      const insertAudit = db.prepare(`
+        INSERT OR IGNORE INTO admin_audit_logs (
+          id, adminId, adminEmail, action, entityType, entityId, changeDetails, createdAt
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `);
+      for (const l of remote.auditLogs) {
+        const detailsStr =
+          typeof l.change_details === 'string'
+            ? l.change_details
+            : JSON.stringify(l.change_details || {});
+        insertAudit.run(
+          l.id,
+          resolveLocalAdminId(l.admin_id) || 'admin-user-edoy',
+          l.admin_email || 'adminverifier@sorsu.com',
+          l.action,
+          l.entity_type,
+          l.entity_id,
+          detailsStr,
+          l.created_at || new Date().toISOString()
+        );
+      }
+    })();
+
+    return {
+      success: true,
+      restoredMeals,
+    };
+  } catch (err) {
+    console.warn('Supabase restore warning:', err?.message || err);
+    return {
+      success: false,
+      restoredMeals: 0,
+      error: err?.message || String(err),
+    };
+  }
 }
 
 /**

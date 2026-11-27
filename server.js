@@ -8,7 +8,10 @@ import publicRoutes from './src/api/routes-public.js';
 import adminRoutes from './src/api/routes-admin.js';
 import { seedDatabase } from './src/db/seed.js';
 import { supabaseAdmin, supabasePgPool } from './src/db/supabase.js';
-import { triggerBackgroundSupabaseSync } from './src/db/supabase-sync.js';
+import {
+  restoreFromSupabaseToLocal,
+  triggerBackgroundSupabaseSync,
+} from './src/db/supabase-sync.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,11 +34,15 @@ async function startServer() {
     next();
   });
 
-  // Initialize DB & Seed Data
+  // Initialize DB, Seed Data, and Restore from Supabase before syncing
   try {
     seedDatabase(false);
     console.log('Database initialized and seed data verified.');
     if (supabaseAdmin || supabasePgPool) {
+      const restored = await restoreFromSupabaseToLocal();
+      if (restored?.restoredMeals > 0) {
+        console.log(`Restored ${restored.restoredMeals} meal(s) from Supabase into local database.`);
+      }
       triggerBackgroundSupabaseSync();
     }
   } catch (err) {

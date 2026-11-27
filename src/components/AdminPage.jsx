@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { AdminMealFormModal } from './AdminMealFormModal.jsx';
 import { AdminReportModal } from './AdminReportModal.jsx';
-import { X } from 'lucide-react';
+import { X, CheckCircle2, AlertTriangle, Clock, Archive } from 'lucide-react';
 import { fetchJsonWithRetry, parseJsonResponse } from '../utils/safeFetchJson.js';
 import {
   BarChart,
@@ -25,6 +25,7 @@ const DIETARY_CHART_COLORS = [
 
 export const AdminPage = ({
   adminToken,
+  adminEmail,
   onSessionInvalid,
   onOpenMealDetail,
 }) => {
@@ -268,10 +269,10 @@ export const AdminPage = ({
     setActionInput('');
     setActionDialog({
       type: 'seed-reset',
-      title: 'Reload Seed Demonstration Data',
+      title: 'Restore Default Campus Menu',
       description:
-        'Reset database with fresh SSU Bulan Campus sample demonstration data? Any unsaved edits will be restored to seed defaults.',
-      confirmLabel: 'Reload Seed Data',
+        'Restore the default SSU Bulan Campus meal listings and stall directory? Any unsaved edits will revert to the baseline menu.',
+      confirmLabel: 'Restore Default Menu',
       confirmStyle: 'dark',
     });
   };
@@ -376,26 +377,30 @@ export const AdminPage = ({
     switch (status) {
       case 'VERIFIED':
         return (
-          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-            VERIFIED
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-emerald-50 text-[#065F46] border border-emerald-300">
+            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+            <span>VERIFIED</span>
           </span>
         );
       case 'DRAFT':
         return (
-          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-stone-100 text-stone-700 border border-stone-200">
-            DRAFT
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-stone-100 text-stone-800 border border-stone-300">
+            <Clock className="w-3.5 h-3.5 shrink-0" />
+            <span>DRAFT</span>
           </span>
         );
       case 'FLAGGED':
         return (
-          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">
-            FLAGGED
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-rose-50 text-[#991B1B] border border-rose-300">
+            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+            <span>FLAGGED</span>
           </span>
         );
       case 'ARCHIVED':
         return (
-          <span className="inline-block px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-800 border border-amber-200">
-            ARCHIVED
+          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold bg-amber-50 text-[#78350F] border border-amber-300">
+            <Archive className="w-3.5 h-3.5 shrink-0" />
+            <span>ARCHIVED</span>
           </span>
         );
       default:
@@ -461,10 +466,10 @@ export const AdminPage = ({
         <button
           type="button"
           onClick={() => setActiveTab('overview')}
-          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
+          className={`min-h-[44px] px-4 py-2.5 text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'overview'
-              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
-              : 'border-transparent text-stone-600 hover:text-stone-900'
+              ? 'border-[#047857] text-[#065F46] bg-emerald-50/70'
+              : 'border-transparent text-stone-700 hover:text-stone-900'
           }`}
         >
           Dashboard Overview
@@ -473,10 +478,10 @@ export const AdminPage = ({
         <button
           type="button"
           onClick={() => setActiveTab('meals')}
-          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
+          className={`min-h-[44px] px-4 py-2.5 text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'meals'
-              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
-              : 'border-transparent text-stone-600 hover:text-stone-900'
+              ? 'border-[#047857] text-[#065F46] bg-emerald-50/70'
+              : 'border-transparent text-stone-700 hover:text-stone-900'
           }`}
         >
           Meal Listings ({totalMealCount})
@@ -485,10 +490,10 @@ export const AdminPage = ({
         <button
           type="button"
           onClick={() => setActiveTab('reports')}
-          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
+          className={`min-h-[44px] px-4 py-2.5 text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'reports'
-              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
-              : 'border-transparent text-stone-600 hover:text-stone-900'
+              ? 'border-[#047857] text-[#065F46] bg-emerald-50/70'
+              : 'border-transparent text-stone-700 hover:text-stone-900'
           }`}
         >
           Student Reports ({openReportCount})
@@ -497,10 +502,10 @@ export const AdminPage = ({
         <button
           type="button"
           onClick={() => setActiveTab('audit')}
-          className={`px-4 py-2.5 text-xs sm:text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
+          className={`min-h-[44px] px-4 py-2.5 text-sm font-bold rounded-t-xl border-b-2 transition whitespace-nowrap ${
             activeTab === 'audit'
-              ? 'border-[#059669] text-[#059669] bg-emerald-50/70'
-              : 'border-transparent text-stone-600 hover:text-stone-900'
+              ? 'border-[#047857] text-[#065F46] bg-emerald-50/70'
+              : 'border-transparent text-stone-700 hover:text-stone-900'
           }`}
         >
           Administrative Audit Trail
@@ -677,18 +682,18 @@ export const AdminPage = ({
             </div>
           </div>
 
-          {/* Database State & Seed Reset Bar */}
+          {/* Campus Menu Data Controls */}
           <div className="bg-white rounded-2xl p-4 border border-stone-200 flex flex-wrap items-center justify-between gap-3">
-            <div className="text-xs text-stone-600">
-              Database state: SQLite + Supabase Sync • Seed data clearly marked as demonstration records.
+            <div className="text-base font-medium text-stone-700">
+              SSU Bulan Campus Directory Records
             </div>
             <button
               type="button"
               onClick={openSeedResetDialog}
               disabled={loading}
-              className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-800 hover:bg-stone-50 transition shadow-2xs"
+              className="min-h-[44px] px-4 py-2 rounded-xl border border-stone-300 bg-white text-sm font-bold text-stone-800 hover:bg-stone-50 transition shadow-2xs"
             >
-              Reload Seed Demonstration Data
+              Restore Default Campus Menu
             </button>
           </div>
         </div>
@@ -697,17 +702,18 @@ export const AdminPage = ({
       {/* TAB 2: MEAL LISTINGS */}
       {activeTab === 'meals' && (
         <div className="space-y-4">
-          {/* Status Pills */}
+          {/* Status Filters */}
           <div className="flex flex-wrap items-center gap-2">
             {['ALL', 'VERIFIED', 'DRAFT', 'FLAGGED', 'ARCHIVED'].map((st) => (
               <button
                 key={st}
                 type="button"
                 onClick={() => setMealStatusFilter(st)}
-                className={`px-4 py-1.5 rounded-full text-xs font-bold transition border ${
+                aria-pressed={mealStatusFilter === st}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold transition border ${
                   mealStatusFilter === st
                     ? 'bg-[#1A1B19] text-white border-[#1A1B19]'
-                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                    : 'bg-white text-stone-800 border-stone-300 hover:bg-stone-50'
                 }`}
               >
                 {st}
@@ -715,14 +721,23 @@ export const AdminPage = ({
             ))}
           </div>
 
-          {/* Search Input */}
-          <input
-            type="text"
-            value={mealSearch}
-            onChange={(e) => setMealSearch(e.target.value)}
-            placeholder="Filter table..."
-            className="w-full px-4 py-2.5 rounded-xl border border-stone-200 bg-white text-xs sm:text-sm text-stone-900 placeholder:text-stone-400 focus:outline-none focus:ring-2 focus:ring-emerald-500"
-          />
+          {/* Search Input with Visible Label */}
+          <div>
+            <label
+              htmlFor="admin-meal-search"
+              className="block text-sm font-bold text-stone-800 mb-1.5"
+            >
+              Filter Meal Listings
+            </label>
+            <input
+              id="admin-meal-search"
+              type="text"
+              value={mealSearch}
+              onChange={(e) => setMealSearch(e.target.value)}
+              placeholder="Search meal name or campus stall..."
+              className="w-full min-h-[44px] px-4 py-2.5 rounded-xl border border-stone-300 bg-white text-base text-stone-900 placeholder:text-stone-500 focus:outline-none focus:ring-2 focus:ring-[#047857]"
+            />
+          </div>
 
           {/* Add Listing Action */}
           <div>
@@ -732,7 +747,7 @@ export const AdminPage = ({
                 setEditingMeal(null);
                 setShowMealModal(true);
               }}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-bold text-xs transition shadow-2xs"
+              className="min-h-[44px] inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white font-bold text-sm transition shadow-2xs"
             >
               <span>+ Add Listing</span>
             </button>
@@ -809,7 +824,7 @@ export const AdminPage = ({
                                 setEditingMeal(meal);
                                 setShowMealModal(true);
                               }}
-                              className="px-3 py-1 rounded-lg border border-stone-200 bg-white hover:bg-stone-50 text-stone-800 text-xs font-semibold transition"
+                              className="min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-lg border border-stone-300 bg-white hover:bg-stone-50 text-stone-900 text-sm font-semibold transition"
                             >
                               Edit
                             </button>
@@ -818,7 +833,7 @@ export const AdminPage = ({
                               <button
                                 type="button"
                                 onClick={() => openVerifyDialog(meal)}
-                                className="px-3 py-1 rounded-lg bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold transition"
+                                className="min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-lg bg-[#047857] hover:bg-[#065F46] text-white text-sm font-bold transition"
                               >
                                 Verify
                               </button>
@@ -828,7 +843,7 @@ export const AdminPage = ({
                               <button
                                 type="button"
                                 onClick={() => openFlagDialog(meal)}
-                                className="px-3 py-1 rounded-lg border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition"
+                                className="min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-lg border border-rose-300 bg-rose-50 hover:bg-rose-100 text-[#B91C1C] text-sm font-bold transition"
                               >
                                 Flag
                               </button>
@@ -838,7 +853,7 @@ export const AdminPage = ({
                               <button
                                 type="button"
                                 onClick={() => handleReopenMeal(meal)}
-                                className="px-3 py-1 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-semibold transition"
+                                className="min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-lg bg-stone-100 hover:bg-stone-200 text-stone-900 text-sm font-semibold transition"
                               >
                                 Reopen
                               </button>
@@ -847,7 +862,7 @@ export const AdminPage = ({
                             <button
                               type="button"
                               onClick={() => openDeleteDialog(meal)}
-                              className="px-3 py-1 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-rose-600 text-xs font-semibold transition"
+                              className="min-h-[44px] min-w-[44px] px-3.5 py-2 rounded-lg border border-rose-300 bg-white hover:bg-rose-50 text-[#B91C1C] text-sm font-bold transition"
                             >
                               Delete
                             </button>
@@ -878,10 +893,11 @@ export const AdminPage = ({
                 key={st}
                 type="button"
                 onClick={() => setReportStatusFilter(st)}
-                className={`px-4 py-1.5 rounded-full text-xs font-bold transition border ${
+                aria-pressed={reportStatusFilter === st}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-bold transition border ${
                   reportStatusFilter === st
                     ? 'bg-[#1A1B19] text-white border-[#1A1B19]'
-                    : 'bg-white text-stone-700 border-stone-200 hover:bg-stone-50'
+                    : 'bg-white text-stone-800 border-stone-300 hover:bg-stone-50'
                 }`}
               >
                 {st}
@@ -941,7 +957,7 @@ export const AdminPage = ({
                           <button
                             type="button"
                             onClick={() => setInspectingReport(rpt)}
-                            className="px-3.5 py-1.5 rounded-lg bg-[#1A1B19] hover:bg-stone-800 text-white font-semibold text-xs transition shadow-2xs"
+                            className="min-h-[44px] px-4 py-2 rounded-xl bg-[#1A1B19] hover:bg-stone-800 text-white font-bold text-sm transition shadow-2xs"
                           >
                             Review &amp; Action
                           </button>
@@ -989,17 +1005,17 @@ export const AdminPage = ({
                           {new Date(log.createdAt).toLocaleString()}
                         </td>
                         <td className="p-4 font-bold text-stone-900 whitespace-nowrap">
-                          {log.adminEmail}
+                          {log.adminEmail || adminEmail || 'adminverifier@sorsu.com'}
                         </td>
                         <td className="p-4 whitespace-nowrap">
-                          <span className="px-2.5 py-0.5 rounded-md bg-stone-100 text-stone-800 font-mono font-bold text-[11px]">
+                          <span className="px-2.5 py-1 rounded-md bg-stone-100 text-stone-900 font-mono font-bold text-xs">
                             {log.action}
                           </span>
                         </td>
-                        <td className="p-4 text-stone-700 whitespace-nowrap">
+                        <td className="p-4 text-stone-800 whitespace-nowrap">
                           {log.entityType} ({log.entityId})
                         </td>
-                        <td className="p-4 text-stone-600 font-mono text-[11px] break-all max-w-md">
+                        <td className="p-4 text-stone-700 font-mono text-xs break-all max-w-md">
                           {log.changeDetails}
                         </td>
                       </tr>
@@ -1070,58 +1086,63 @@ export const AdminPage = ({
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-stone-900">
+              <h3 className="font-bold text-lg text-stone-900">
                 {actionDialog.title}
               </h3>
               <button
                 type="button"
                 onClick={() => !loading && setActionDialog(null)}
-                className="w-7 h-7 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 flex items-center justify-center transition"
+                aria-label="Close confirmation dialog"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 text-stone-700 hover:text-stone-900 flex items-center justify-center transition"
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-xs text-stone-600 leading-relaxed">
+            <p className="text-base text-stone-700 leading-relaxed">
               {actionDialog.description}
             </p>
 
             <form onSubmit={handleConfirmActionDialog} className="space-y-4">
               {actionDialog.inputLabel && (
                 <div>
-                  <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
+                  <label
+                    htmlFor="admin-action-notes-input"
+                    className="block text-sm font-bold text-stone-800 mb-1.5"
+                  >
                     {actionDialog.inputLabel}
                   </label>
                   <textarea
+                    id="admin-action-notes-input"
                     value={actionInput}
                     onChange={(e) => setActionInput(e.target.value)}
                     rows={3}
                     required={actionDialog.type === 'flag'}
-                    className="w-full p-3 rounded-xl border border-stone-300 text-xs text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                    className="w-full p-3 rounded-xl border border-stone-300 text-base text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#047857]"
                   />
                 </div>
               )}
 
-              <div className="flex items-center gap-2 pt-1">
+              <div className="flex items-center justify-end gap-2.5 pt-1">
                 <button
                   type="button"
                   onClick={() => setActionDialog(null)}
                   disabled={loading}
-                  className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl border border-stone-300 bg-white text-sm font-bold text-stone-800 hover:bg-stone-50 transition"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={loading}
-                  className={`px-4 py-2 rounded-xl text-white text-xs font-bold shadow-xs transition disabled:opacity-50 ${
+                  className={`min-h-[44px] px-5 py-2.5 rounded-xl text-white text-sm font-bold shadow-xs transition disabled:opacity-50 ${
                     actionDialog.confirmStyle === 'rose'
-                      ? 'bg-rose-600 hover:bg-rose-700'
+                      ? 'bg-[#B91C1C] hover:bg-[#991B1B]'
                       : actionDialog.confirmStyle === 'amber'
-                      ? 'bg-amber-600 hover:bg-amber-700'
+                      ? 'bg-amber-700 hover:bg-amber-800'
                       : actionDialog.confirmStyle === 'dark'
                       ? 'bg-[#1A1B19] hover:bg-stone-800'
-                      : 'bg-[#059669] hover:bg-[#047857]'
+                      : 'bg-[#047857] hover:bg-[#065F46]'
                   }`}
                 >
                   {loading ? 'Processing...' : actionDialog.confirmLabel}

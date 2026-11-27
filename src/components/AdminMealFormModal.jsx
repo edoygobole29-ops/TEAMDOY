@@ -38,7 +38,7 @@ export const AdminMealFormModal = ({
   const [price, setPrice] = useState(meal ? String(meal.price) : '');
   const [vendorId, setVendorId] = useState(meal?.vendorId || (vendors[0]?.id || ''));
   const [imageUrl, setImageUrl] = useState(meal?.imageUrl || '');
-  const [safetyNotes] = useState(meal?.safetyNotes || '');
+  const [safetyNotes, setSafetyNotes] = useState(meal?.safetyNotes || '');
   const [verificationNotes, setVerificationNotes] = useState(
     meal?.verificationNotes || ''
   );
@@ -301,8 +301,8 @@ export const AdminMealFormModal = ({
         price: priceNum,
         vendorId: resolvedVendorId,
         imageUrl: isEdit ? imageUrl.trim() || null : imageUrl.trim() || undefined,
-        safetyNotes: safetyNotes.trim() || undefined,
-        verificationNotes: verificationNotes.trim() || undefined,
+        safetyNotes: isEdit ? safetyNotes.trim() || null : safetyNotes.trim() || undefined,
+        verificationNotes: isEdit ? verificationNotes.trim() || null : verificationNotes.trim() || undefined,
         ingredients: finalIngredients,
         allergens: selectedAllergens,
         dietary: selectedDietary,
@@ -340,17 +340,17 @@ export const AdminMealFormModal = ({
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="px-6 py-4 border-b border-stone-100 bg-white flex items-center justify-between shrink-0">
-          <h3 className="font-bold text-base sm:text-lg text-stone-900">
+        <div className="px-6 py-4 border-b border-stone-200 bg-white flex items-center justify-between shrink-0">
+          <h3 className="font-extrabold text-lg text-stone-900">
             {isEdit ? 'Edit Campus Meal Listing' : 'Add New Campus Meal Listing'}
           </h3>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 hover:bg-stone-50 flex items-center justify-center transition"
+            className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 text-stone-700 hover:text-stone-900 hover:bg-stone-100 flex items-center justify-center transition"
             aria-label="Close modal"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
@@ -511,9 +511,9 @@ export const AdminMealFormModal = ({
             )}
           </div>
 
-          {/* Dietary Classifications (Pill Toggles) */}
+          {/* Dietary Classifications */}
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-2">
+            <label className="block text-sm font-bold text-stone-800 mb-2">
               Dietary Classifications
             </label>
             <div className="flex flex-wrap gap-2">
@@ -524,10 +524,11 @@ export const AdminMealFormModal = ({
                     key={diet}
                     type="button"
                     onClick={() => toggleDietary(diet)}
-                    className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold transition ${
+                    aria-pressed={selected}
+                    className={`min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold transition ${
                       selected
-                        ? 'bg-[#059669] border-[#059669] text-white'
-                        : 'bg-white border-stone-300 text-stone-700 hover:bg-stone-50'
+                        ? 'bg-[#047857] border-[#047857] text-white'
+                        : 'bg-white border-stone-300 text-stone-800 hover:bg-stone-50'
                     }`}
                   >
                     {diet}
@@ -539,7 +540,7 @@ export const AdminMealFormModal = ({
 
           {/* Declared Allergens (8 Checkboxes) */}
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-2">
+            <label className="block text-sm font-bold text-stone-800 mb-2">
               Declared Allergens (8 Checkboxes)
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -548,17 +549,17 @@ export const AdminMealFormModal = ({
                 return (
                   <label
                     key={alg}
-                    className={`flex items-center gap-2 px-2.5 py-2 rounded-lg border text-xs cursor-pointer transition ${
+                    className={`min-h-[44px] flex items-center gap-2 px-3 py-2 rounded-xl border text-sm cursor-pointer transition ${
                       checked
-                        ? 'bg-amber-100/80 border-amber-400 text-amber-950 font-semibold'
-                        : 'bg-amber-50/40 border-amber-300/80 text-amber-900 hover:bg-amber-50'
+                        ? 'bg-amber-100 border-amber-400 text-[#78350F] font-semibold'
+                        : 'bg-amber-50/40 border-amber-300 text-[#78350F] hover:bg-amber-50'
                     }`}
                   >
                     <input
                       type="checkbox"
                       checked={checked}
                       onChange={() => toggleAllergen(alg)}
-                      className="rounded text-amber-600 focus:ring-amber-500"
+                      className="w-4 h-4 rounded text-amber-700 focus:ring-amber-600"
                     />
                     <span className="truncate">{alg}</span>
                   </label>
@@ -567,12 +568,37 @@ export const AdminMealFormModal = ({
             </div>
           </div>
 
-          {/* Verification & Safety Notes */}
+          {/* Safety Notes */}
           <div>
-            <label className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5">
-              Verification &amp; Safety Notes
+            <label
+              htmlFor="meal-safety-notes"
+              className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5"
+            >
+              Safety Notes
             </label>
             <textarea
+              id="meal-safety-notes"
+              value={safetyNotes}
+              onChange={(e) => setSafetyNotes(e.target.value)}
+              rows={2}
+              placeholder="e.g., Cooked on a dedicated vegetable stove. Fryer oil reserved for tofu and vegetable lumpia."
+              className="w-full p-3.5 rounded-xl border border-stone-300 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+            />
+            <p className="mt-1 text-xs text-stone-500">
+              Displayed as &ldquo;Safety Notice&rdquo; in the meal&apos;s Audit &amp; Verification Record.
+            </p>
+          </div>
+
+          {/* Verification Notes */}
+          <div>
+            <label
+              htmlFor="meal-verification-notes"
+              className="block text-[11px] font-bold uppercase tracking-wider text-stone-700 mb-1.5"
+            >
+              Verification Notes
+            </label>
+            <textarea
+              id="meal-verification-notes"
               value={verificationNotes}
               onChange={(e) => setVerificationNotes(e.target.value)}
               rows={3}
@@ -719,18 +745,18 @@ export const AdminMealFormModal = ({
           </p>
 
           {/* Footer Actions */}
-          <div className="pt-2 flex flex-wrap items-center gap-2 shrink-0">
+          <div className="pt-2 flex flex-wrap items-center gap-2.5 shrink-0">
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-stone-300 bg-white text-xs font-semibold text-stone-700 hover:bg-stone-50 transition"
+              className="min-h-[44px] px-5 py-2.5 rounded-xl border border-stone-300 bg-white text-sm font-bold text-stone-800 hover:bg-stone-50 transition"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={loading || uploadingPhoto}
-              className="px-5 py-2 rounded-xl bg-[#059669] hover:bg-[#047857] text-white text-xs font-bold shadow-xs transition disabled:opacity-50"
+              className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white text-sm font-bold shadow-xs transition disabled:opacity-50"
             >
               {loading ? 'Saving...' : uploadingPhoto ? 'Uploading Photo...' : isEdit ? 'Save Changes' : 'Save Draft Meal'}
             </button>
@@ -739,7 +765,7 @@ export const AdminMealFormModal = ({
               <button
                 type="button"
                 onClick={() => onArchive(meal)}
-                className="ml-auto px-3.5 py-2 rounded-xl border border-amber-200 bg-amber-50 hover:bg-amber-100 text-amber-800 text-xs font-semibold transition"
+                className="ml-auto min-h-[44px] px-4 py-2.5 rounded-xl border border-amber-300 bg-amber-50 hover:bg-amber-100 text-[#78350F] text-sm font-bold transition"
               >
                 Archive Listing
               </button>

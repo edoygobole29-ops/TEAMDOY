@@ -1,0 +1,1889 @@
+import React, { useState, useMemo } from 'react';
+import {
+  AlertCircle,
+  AlertTriangle,
+  Archive,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ClipboardList,
+  Eye,
+  EyeOff,
+  FileEdit,
+  Flag,
+  History,
+  Lock,
+  LogOut,
+  Plus,
+  RotateCcw,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Utensils,
+  X,
+} from 'lucide-react';
+
+// ============================================================================
+// 1. BACKEND DOMAIN DATA & SEED RECORDS (Matches src/db/seed.js)
+// ============================================================================
+
+const VENDORS = [
+  {
+    id: 'ven-1',
+    name: 'Biglang Liko',
+    location: 'SSU Bulan Campus, Biglang Liko Area',
+    description: 'Local campus food stall serving affordable home-cooked rice meals, lugaw, and student snacks.',
+  },
+  {
+    id: 'ven-2',
+    name: 'School Canteen',
+    location: 'SSU Bulan Main School Canteen',
+    description: 'Main campus canteen offering everyday Filipino viands, vegetable dishes, and noodle bowls.',
+  },
+  {
+    id: 'ven-3',
+    name: 'Java Rice',
+    location: 'SSU Bulan Campus, Java Rice Stall',
+    description: 'Campus food stall specializing in spiced rice bowls, grilled halal chicken, and beef kebab plates.',
+  },
+];
+
+const DIETARY_OPTIONS = [
+  'Halal',
+  'Vegan',
+  'Vegetarian',
+  'Gluten-Free',
+  'Lactose-Free',
+  'Nut-Free',
+];
+
+const ALLERGEN_OPTIONS = [
+  'Peanuts',
+  'Tree Nuts',
+  'Dairy / Milk',
+  'Eggs',
+  'Wheat / Gluten',
+  'Soy',
+  'Fish',
+  'Shellfish',
+];
+
+const REPORT_CATEGORIES = [
+  'Incorrect ingredients',
+  'Missing allergen information',
+  'Incorrect dietary classification',
+  'Incorrect price',
+  'Outdated meal information',
+  'Other',
+];
+
+const INITIAL_MEALS = [
+  {
+    id: 'meal-1',
+    vendorId: 'ven-2',
+    vendorName: 'School Canteen',
+    vendorLocation: 'SSU Bulan Main School Canteen',
+    name: 'Ginisang Monggo with Malunggay (Pork-Free)',
+    description:
+      'Mung bean stew simmered with fresh homegrown moringa leaves, ripe native tomatoes, garlic, and onions. Cooked in vegetable oil with no meat or fish broth.',
+    price: 35.0,
+    imageUrl: '/assets/aistudio/Ginisang_Monggo_with_Malunggay__Pork-Free__ad6fe8c0.jpg',
+    status: 'VERIFIED',
+    verificationNotes:
+      'Vendor recipe reviewed in-person at School Canteen. Confirmed zero pork or pork broth used. Prepared in separate vegetable pot.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-15T09:30:00Z',
+    safetyNotes: 'Cooked on a dedicated vegetable stove. Soy sauce is not used; seasoned with iodized rock salt.',
+    ingredients: ['Green mung beans', 'Fresh malunggay leaves', 'Native tomatoes', 'Red onions', 'Garlic', 'Pure coconut oil', 'Iodized salt'],
+    allergens: [],
+    dietaryRestrictions: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Lactose-Free', 'Nut-Free'],
+    choiceCount: 34,
+  },
+  {
+    id: 'meal-2',
+    vendorId: 'ven-1',
+    vendorName: 'Biglang Liko',
+    vendorLocation: 'SSU Bulan Campus, Biglang Liko Area',
+    name: 'Crispy Tokwa Bites with Calamansi-Glaze',
+    description:
+      'Golden fried local soybean bean curd tossed in fresh Bulan calamansi juice, mild native chili, and gluten-free tamari reduction.',
+    price: 40.0,
+    imageUrl: '/assets/aistudio/Crispy_Tokwa_Bites_with_Calamansi-Glaze_6a6dbc15.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Biglang Liko stall inspected. Vendor uses dedicated non-GMO local tofu and single-use vegetable oil.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-18T14:15:00Z',
+    safetyNotes: 'Contains Soy. Fryer oil is reserved exclusively for tofu and vegetable lumpia.',
+    ingredients: ['Fresh soy tofu (Tokwa)', 'Bulan calamansi citrus', 'Cornstarch', 'Red bird-eye chili', 'Gluten-free soy sauce', 'Vegetable oil'],
+    allergens: ['Soy'],
+    dietaryRestrictions: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Lactose-Free', 'Nut-Free'],
+    choiceCount: 48,
+  },
+  {
+    id: 'meal-3',
+    vendorId: 'ven-3',
+    vendorName: 'Java Rice',
+    vendorLocation: 'SSU Bulan Campus, Java Rice Stall',
+    name: 'Halal Chicken Inasal Rice Bowl',
+    description:
+      'Marinated chicken breast skewers grilled over charcoal with lemongrass, ginger, annatto oil, and calamansi. Served with steaming garlic rice.',
+    price: 65.0,
+    imageUrl: '/assets/aistudio/Halal_Chicken_Inasal_Rice_Bowl_b641a195.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Java Rice stall presented certified Halal poultry delivery invoices. Separate halal charcoal grill and utensils verified.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-20T11:00:00Z',
+    safetyNotes: 'Strict Halal protocol observed. No alcohol or pork stored within the stall.',
+    ingredients: ['Halal chicken breast', 'Tanglad (Lemongrass)', 'Native ginger', 'Achuete oil', 'Calamansi', 'Sinandomeng rice', 'Garlic'],
+    allergens: [],
+    dietaryRestrictions: ['Halal', 'Gluten-Free', 'Lactose-Free', 'Nut-Free'],
+    choiceCount: 82,
+  },
+  {
+    id: 'meal-4',
+    vendorId: 'ven-2',
+    vendorName: 'School Canteen',
+    vendorLocation: 'SSU Bulan Main School Canteen',
+    name: 'Laing na Dahon ng Gabi (Pure Coconut Milk & Chili)',
+    description:
+      'Sun-dried taro leaves slowly simmered in thick coconut cream (kakang gata), ginger, garlic, and sili. Made strictly without pork or shrimp paste.',
+    price: 45.0,
+    imageUrl: '/assets/aistudio/Laing_na_Dahon_ng_Gabi__Pure_Coconut_Milk__d687dea6.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Checked ingredients batch at School Canteen. Vendor verified no bagoong (alamang) or dried fish used.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-22T08:45:00Z',
+    safetyNotes: 'Natural rich coconut milk. No crustacean products.',
+    ingredients: ['Dried taro leaves', 'Pure coconut milk (Gata)', 'Native ginger', 'Garlic', 'Siling haba', 'Sea salt'],
+    allergens: [],
+    dietaryRestrictions: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Lactose-Free', 'Nut-Free', 'Halal'],
+    choiceCount: 61,
+  },
+  {
+    id: 'meal-5',
+    vendorId: 'ven-1',
+    vendorName: 'Biglang Liko',
+    vendorLocation: 'SSU Bulan Campus, Biglang Liko Area',
+    name: 'Plain Steamed Lugaw with Toasted Garlic & Calamansi',
+    description:
+      'Traditional comforting rice congee gently cooked with ginger and scallions. Served with fresh calamansi and golden toasted garlic.',
+    price: 25.0,
+    imageUrl: '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Biglang Liko stall verified base is pure water, ginger, and Dinorado rice with no chicken bouillon cubes.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-23T07:15:00Z',
+    safetyNotes: 'Extremely mild, easy to digest, zero dairy or gluten.',
+    ingredients: ['Dinorado rice', 'Fresh ginger root', 'Fried garlic flakes', 'Spring onions', 'Fresh calamansi', 'Pure water', 'Salt'],
+    allergens: [],
+    dietaryRestrictions: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Lactose-Free', 'Nut-Free', 'Halal'],
+    choiceCount: 95,
+  },
+  {
+    id: 'meal-6',
+    vendorId: 'ven-2',
+    vendorName: 'School Canteen',
+    vendorLocation: 'SSU Bulan Main School Canteen',
+    name: 'Vegetable Bihon Guisado',
+    description:
+      'Gluten-free rice vermicelli noodles wok-stirred with fresh cabbage, shredded carrots, chayote, and green beans in vegetable seasoning.',
+    price: 35.0,
+    imageUrl: '/assets/aistudio/Vegetable_Bihon_Guisado_ccc7febd.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Ingredients verified at School Canteen. Rice vermicelli noodles checked for 100% rice flour purity.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-24T10:00:00Z',
+    safetyNotes: 'Cooked on a clean wok with vegetable oil. Free of egg and dairy.',
+    ingredients: ['100% Rice bihon noodles', 'Shredded cabbage', 'Carrots', 'Sayote', 'Baguio beans', 'Garlic', 'Vegetable stock'],
+    allergens: [],
+    dietaryRestrictions: ['Vegan', 'Vegetarian', 'Gluten-Free', 'Lactose-Free', 'Nut-Free'],
+    choiceCount: 27,
+  },
+  {
+    id: 'meal-7',
+    vendorId: 'ven-3',
+    vendorName: 'Java Rice',
+    vendorLocation: 'SSU Bulan Campus, Java Rice Stall',
+    name: 'Halal Spiced Beef Kebab with Turmeric Rice',
+    description:
+      'Lean minced beef marinated in cumin, coriander, and native onions, char-grilled and served with golden turmeric jasmine rice.',
+    price: 75.0,
+    imageUrl: '/assets/aistudio/Halal_Beef_Kebab_Plate_aa4b1119.jpg',
+    status: 'VERIFIED',
+    verificationNotes: 'Halal certificate checked for beef supplier at Java Rice. Turmeric rice prepared with raw turmeric.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-25T13:30:00Z',
+    safetyNotes: 'Zero peanut or tree nut traces. Egg-free formulation.',
+    ingredients: ['Halal ground beef', 'Turmeric', 'Cumin', 'Coriander', 'Red onions', 'Garlic', 'Jasmine rice', 'Olive oil'],
+    allergens: [],
+    dietaryRestrictions: ['Halal', 'Gluten-Free', 'Lactose-Free', 'Nut-Free'],
+    choiceCount: 53,
+  },
+  {
+    id: 'meal-draft-1',
+    vendorId: 'ven-1',
+    vendorName: 'Biglang Liko',
+    vendorLocation: 'SSU Bulan Campus, Biglang Liko Area',
+    name: 'Tortang Talong with Tomato Salsa (Under Review)',
+    description: 'Roasted eggplant coated with beaten eggs and pan-fried. Awaiting allergen inspection on seasoning oil.',
+    price: 35.0,
+    imageUrl: '',
+    status: 'DRAFT',
+    verificationNotes: 'Pending vendor check on shared griddle cross-contact with shrimp paste.',
+    verifiedByAdminName: null,
+    verifiedAt: null,
+    safetyNotes: 'Not yet verified. Do not consume if you have severe egg or fish allergies.',
+    ingredients: ['Eggplant (Talong)', 'Chicken eggs', 'Tomatoes', 'Onions', 'Cooking oil'],
+    allergens: ['Eggs'],
+    dietaryRestrictions: ['Vegetarian', 'Gluten-Free', 'Lactose-Free'],
+    choiceCount: 0,
+  },
+  {
+    id: 'meal-flagged-1',
+    vendorId: 'ven-2',
+    vendorName: 'School Canteen',
+    vendorLocation: 'SSU Bulan Main School Canteen',
+    name: 'Arroz Caldo with Toasted Garlic (FLAGGED FOR REVIEW)',
+    description: 'Warm chicken and ginger rice broth. Flagged after student report indicated presence of non-declared chicken liver garnish.',
+    price: 30.0,
+    imageUrl: '/assets/aistudio/Plain_Steamed_Lugaw_with_Toasted_Garlic_1c8a1959.jpg',
+    status: 'FLAGGED',
+    verificationNotes: 'Flagged due to student report RPT-2026-0012 regarding unlisted organ meats.',
+    verifiedByAdminName: 'SSU-Verifier-01',
+    verifiedAt: '2026-10-10T12:00:00Z',
+    safetyNotes: 'Listing temporarily withdrawn from public directory while vendor confirms recipe.',
+    ingredients: ['Rice', 'Chicken broth', 'Ginger', 'Garlic flakes', 'Spring onions'],
+    allergens: [],
+    dietaryRestrictions: ['Gluten-Free', 'Lactose-Free'],
+    choiceCount: 12,
+  },
+];
+
+const INITIAL_REPORTS = [
+  {
+    id: 'rpt-1',
+    referenceCode: 'RPT-2026-0012',
+    mealId: 'meal-flagged-1',
+    mealName: 'Arroz Caldo with Toasted Garlic (FLAGGED FOR REVIEW)',
+    category: 'Incorrect ingredients',
+    description: 'The stall added fried chicken liver as a topping today, but the ingredients list only mentions chicken broth.',
+    optionalContact: 'Private student contact on file',
+    status: 'UNDER_REVIEW',
+    adminNotes: 'Listing has been FLAGGED automatically pending vendor interview at School Canteen.',
+    submittedAt: '2026-10-26T11:20:00Z',
+  },
+  {
+    id: 'rpt-2',
+    referenceCode: 'RPT-2026-0008',
+    mealId: 'meal-1',
+    mealName: 'Ginisang Monggo with Malunggay (Pork-Free)',
+    category: 'Incorrect price',
+    description: 'Price increased from ₱30 to ₱35 starting this month due to mung bean ingredient costs.',
+    optionalContact: '',
+    status: 'RESOLVED',
+    adminNotes: 'Verified price change with School Canteen. Updated meal price to ₱35.',
+    submittedAt: '2026-10-15T15:40:00Z',
+  },
+  {
+    id: 'rpt-3',
+    referenceCode: 'RPT-2026-0015',
+    mealId: 'meal-2',
+    mealName: 'Crispy Tokwa Bites with Calamansi-Glaze',
+    category: 'Other',
+    description: 'Can you verify if the calamansi dip has any MSG or artificial powder?',
+    optionalContact: 'Anonymous student',
+    status: 'PENDING',
+    adminNotes: '',
+    submittedAt: '2026-10-27T09:15:00Z',
+  },
+];
+
+const INITIAL_LOGS = [
+  {
+    id: 'log-1',
+    verifierLabel: 'SSU-Verifier-01',
+    action: 'VERIFY_MEAL',
+    targetId: 'meal-1',
+    summary: 'Completed in-person recipe audit at School Canteen',
+    createdAt: '2026-10-15T09:30:00Z',
+  },
+  {
+    id: 'log-2',
+    verifierLabel: 'SSU-Verifier-01',
+    action: 'FLAG_MEAL',
+    targetId: 'meal-flagged-1',
+    summary: 'Flagged due to student report RPT-2026-0012 regarding undeclared toppings',
+    createdAt: '2026-10-26T11:25:00Z',
+  },
+];
+
+// ============================================================================
+// 2. BACKEND STATE MACHINE & VALIDATION LOGIC (Matches src/db/state-machine.js)
+// ============================================================================
+
+function canTransitionStatus(current, target) {
+  if (current === target) return { valid: true };
+  switch (current) {
+    case 'DRAFT':
+      if (target === 'VERIFIED' || target === 'ARCHIVED') return { valid: true };
+      return { valid: false, error: `Cannot move from DRAFT to ${target}. Must become VERIFIED or ARCHIVED.` };
+    case 'VERIFIED':
+      if (target === 'FLAGGED' || target === 'ARCHIVED') return { valid: true };
+      return { valid: false, error: `A VERIFIED meal can only be FLAGGED or ARCHIVED.` };
+    case 'FLAGGED':
+      if (target === 'VERIFIED' || target === 'ARCHIVED') return { valid: true };
+      return { valid: false, error: `A FLAGGED meal must be re-VERIFIED or ARCHIVED.` };
+    case 'ARCHIVED':
+      if (target === 'DRAFT') return { valid: true };
+      return { valid: false, error: `An ARCHIVED meal must first be reopened as DRAFT.` };
+    default:
+      return { valid: false, error: `Unknown status: ${current}` };
+  }
+}
+
+function validateVerificationPrerequisites(meal) {
+  if (!meal.name || !meal.name.trim()) return { valid: false, error: 'Meal name is required before verifying.' };
+  if (typeof meal.price !== 'number' || Number.isNaN(meal.price) || meal.price < 0) {
+    return { valid: false, error: 'Price must be a valid non-negative peso amount.' };
+  }
+  if (!meal.vendorId) return { valid: false, error: 'A campus food stall must be assigned.' };
+  if (!meal.ingredients || meal.ingredients.length === 0) {
+    return { valid: false, error: 'At least one verified ingredient is required before verification.' };
+  }
+  return { valid: true };
+}
+
+function StatusBadge({ status }) {
+  const map = {
+    VERIFIED: { cls: 'bg-[#047857] text-white', icon: ShieldCheck, label: 'VERIFIED' },
+    DRAFT: { cls: 'bg-amber-100 text-[#78350F] border border-amber-300', icon: FileEdit, label: 'DRAFT' },
+    FLAGGED: { cls: 'bg-rose-50 text-[#B91C1C] border border-rose-300', icon: ShieldAlert, label: 'FLAGGED' },
+    ARCHIVED: { cls: 'bg-stone-200 text-stone-800 border border-stone-300', icon: Archive, label: 'ARCHIVED' },
+  };
+  const cfg = map[status] || map.VERIFIED;
+  const Icon = cfg.icon;
+  return (
+    <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wide ${cfg.cls}`}>
+      <Icon className="w-3.5 h-3.5 shrink-0" />
+      {cfg.label}
+    </span>
+  );
+}
+
+// ============================================================================
+// 3. SHARED UI COMPONENTS (WCAG 2.2 AA & 44x44px Touch Targets)
+// ============================================================================
+
+function MealCard({ meal, isChosen, onToggleChoice, onSelect, onReport }) {
+  const [imgError, setImgError] = useState(false);
+  const formattedDate = meal.verifiedAt
+    ? new Date(meal.verifiedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    : 'Verified';
+
+  return (
+    <article
+      onClick={() => onSelect(meal)}
+      className="bg-white rounded-2xl border border-stone-200 shadow-2xs hover:shadow-md hover:border-[#047857] transition-all cursor-pointer flex flex-col overflow-hidden group"
+    >
+      <div className="relative aspect-[4/3] w-full bg-emerald-50/40 overflow-hidden">
+        {meal.imageUrl && !imgError ? (
+          <img
+            src={meal.imageUrl}
+            alt={meal.name}
+            onError={() => setImgError(true)}
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition duration-300"
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-emerald-50 to-stone-100 text-[#047857] px-6 text-center">
+            <Utensils className="w-8 h-8" />
+            <span className="text-sm font-semibold text-stone-800 line-clamp-2">{meal.name}</span>
+          </div>
+        )}
+
+        <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#047857] text-white text-xs font-bold tracking-wide shadow-xs">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>VERIFIED · {formattedDate}</span>
+        </div>
+
+        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-white/95 text-stone-900 font-extrabold text-base shadow-sm border border-stone-200 tabular-nums">
+          ₱{Number(meal.price || 0).toFixed(2)}
+        </div>
+      </div>
+
+      <div className="p-5 flex-1 flex flex-col">
+        <div>
+          <p className="text-sm font-medium text-stone-600 mb-1 truncate">
+            {meal.vendorName} · {meal.vendorLocation}
+          </p>
+          <h3 className="font-bold text-lg text-stone-900 group-hover:text-[#047857] transition line-clamp-2 leading-snug mb-2">
+            {meal.name}
+          </h3>
+          <p className="text-base text-stone-700 line-clamp-2 leading-relaxed mb-3">{meal.description}</p>
+          {meal.dietaryRestrictions?.length > 0 && (
+            <p className="text-sm font-semibold text-[#065F46] mb-3">
+              {meal.dietaryRestrictions.slice(0, 3).join(' · ')}
+            </p>
+          )}
+          {meal.allergens?.length > 0 && (
+            <div className="text-sm text-[#78350F] bg-amber-50 px-3 py-2 rounded-lg border border-amber-200 mb-3">
+              <span className="font-bold">Declared Allergens: </span>
+              <span>{meal.allergens.join(', ')}</span>
+            </div>
+          )}
+        </div>
+
+        <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2 mt-auto">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleChoice(meal.id);
+            }}
+            aria-pressed={isChosen}
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition tabular-nums whitespace-nowrap shrink-0 ${
+              isChosen
+                ? 'bg-emerald-50 text-[#065F46] border border-[#047857] hover:bg-rose-50 hover:text-[#B91C1C] hover:border-rose-300'
+                : 'bg-[#047857] hover:bg-[#065F46] text-white'
+            }`}
+          >
+            {isChosen ? (
+              <>
+                <Check className="w-4 h-4 shrink-0" />
+                <span>Chosen ({meal.choiceCount})</span>
+                <X className="w-3.5 h-3.5 shrink-0" />
+              </>
+            ) : (
+              <span>I Chose This ({meal.choiceCount})</span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onReport(meal);
+            }}
+            className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-white border border-stone-300 text-stone-800 hover:text-[#B91C1C] hover:bg-rose-50 hover:border-rose-300 transition text-sm font-semibold whitespace-nowrap"
+          >
+            Report
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
+// ============================================================================
+// 4. MAIN APPLICATION (Frontend + In-Memory Backend Controllers)
+// ============================================================================
+
+export default function App() {
+  const [meals, setMeals] = useState(INITIAL_MEALS);
+  const [reports, setReports] = useState(INITIAL_REPORTS);
+  const [auditLogs, setAuditLogs] = useState(INITIAL_LOGS);
+  const [chosenMealIds, setChosenMealIds] = useState(() => new Set());
+
+  // Navigation & Filters
+  const [currentTab, setCurrentTab] = useState('home'); // 'home' | 'browse' | 'about' | 'admin'
+  const [homeSearch, setHomeSearch] = useState('');
+  const [browseSearch, setBrowseSearch] = useState('');
+  const [selectedDietary, setSelectedDietary] = useState([]);
+  const [maxPrice, setMaxPrice] = useState('');
+  const [sortOrder, setSortOrder] = useState('newest');
+  const [page, setPage] = useState(1);
+
+  // Modals
+  const [selectedMealId, setSelectedMealId] = useState(null);
+  const [reportingMeal, setReportingMeal] = useState(null);
+  const [showVerifierModal, setShowVerifierModal] = useState(false);
+  const [verifierMenuOpen, setVerifierMenuOpen] = useState(false);
+
+  // Report Form State
+  const [reportCategory, setReportCategory] = useState(REPORT_CATEGORIES[0]);
+  const [reportDescription, setReportDescription] = useState('');
+  const [reportContact, setReportContact] = useState('');
+  const [reportError, setReportError] = useState('');
+  const [reportSuccessCode, setReportSuccessCode] = useState('');
+
+  // Verifier Auth State
+  const [isAdminLoggedIn, setIsAdminLoggedIn] = useState(false);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [loginPass, setLoginPass] = useState('');
+  const [showPass, setShowPass] = useState(false);
+  const [loginError, setLoginError] = useState('');
+
+  // Admin Portal State
+  const [adminTab, setAdminTab] = useState('meals'); // 'meals' | 'reports' | 'logs'
+  const [adminSearch, setAdminSearch] = useState('');
+  const [adminStatusFilter, setAdminStatusFilter] = useState('ALL');
+  const [adminFeedback, setAdminFeedback] = useState(null);
+  const [showAddMealModal, setShowAddMealModal] = useState(false);
+  const [newMealName, setNewMealName] = useState('');
+  const [newMealVendorId, setNewMealVendorId] = useState('ven-1');
+  const [newMealPrice, setNewMealPrice] = useState('35');
+  const [newMealDesc, setNewMealDesc] = useState('');
+  const [newMealIngredients, setNewMealIngredients] = useState('');
+  const [newMealDiet, setNewMealDiet] = useState([]);
+  const [newMealAllergens, setNewMealAllergens] = useState([]);
+  const [addMealError, setAddMealError] = useState('');
+
+  const selectedMeal = useMemo(
+    () => meals.find((m) => m.id === selectedMealId) || null,
+    [meals, selectedMealId]
+  );
+
+  // Public Verified Meals Filter + Sort (Matches GET /api/meals)
+  const verifiedMeals = useMemo(() => {
+    const filtered = meals.filter((m) => {
+      if (m.status !== 'VERIFIED') return false;
+      if (browseSearch.trim()) {
+        const q = browseSearch.toLowerCase();
+        const hay = `${m.name} ${m.vendorName} ${m.ingredients.join(' ')} ${m.description}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      if (selectedDietary.length > 0) {
+        if (!selectedDietary.every((d) => m.dietaryRestrictions.includes(d))) return false;
+      }
+      if (maxPrice !== '' && m.price > Number(maxPrice)) return false;
+      return true;
+    });
+
+    return [...filtered].sort((a, b) => {
+      if (sortOrder === 'price_asc') return a.price - b.price;
+      if (sortOrder === 'price_desc') return b.price - a.price;
+      if (sortOrder === 'most_chosen') return b.choiceCount - a.choiceCount;
+      if (sortOrder === 'name_asc') return a.name.localeCompare(b.name);
+      return new Date(b.verifiedAt || 0) - new Date(a.verifiedAt || 0);
+    });
+  }, [meals, browseSearch, selectedDietary, maxPrice, sortOrder]);
+
+  const featuredMeals = useMemo(
+    () =>
+      meals
+        .filter((m) => m.status === 'VERIFIED')
+        .sort((a, b) => b.choiceCount - a.choiceCount)
+        .slice(0, 6),
+    [meals]
+  );
+
+  const pageSize = 6;
+  const totalPages = Math.max(1, Math.ceil(verifiedMeals.length / pageSize));
+  const paginatedMeals = verifiedMeals.slice((page - 1) * pageSize, page * pageSize);
+
+  const adminFilteredMeals = useMemo(() => {
+    return meals.filter((m) => {
+      if (adminStatusFilter !== 'ALL' && m.status !== adminStatusFilter) return false;
+      if (adminSearch.trim()) {
+        const q = adminSearch.toLowerCase();
+        if (!`${m.name} ${m.vendorName}`.toLowerCase().includes(q)) return false;
+      }
+      return true;
+    });
+  }, [meals, adminSearch, adminStatusFilter]);
+
+  // Choice Toggle Controller (Matches POST/DELETE /api/meals/:id/choices)
+  const handleToggleChoice = (mealId) => {
+    const already = chosenMealIds.has(mealId);
+    setChosenMealIds((prev) => {
+      const next = new Set(prev);
+      if (already) next.delete(mealId);
+      else next.add(mealId);
+      return next;
+    });
+    setMeals((prev) =>
+      prev.map((m) =>
+        m.id === mealId
+          ? { ...m, choiceCount: Math.max(0, m.choiceCount + (already ? -1 : 1)) }
+          : m
+      )
+    );
+  };
+
+  // Report Controller (Matches POST /api/meals/:id/reports)
+  const handleReportSubmit = (e) => {
+    e.preventDefault();
+    const len = reportDescription.trim().length;
+    if (len < 8) {
+      setReportError(
+        `Description is too short (${len}/8 characters minimum). Enter at least 8 characters explaining what is inaccurate so verifiers can inspect the stall.`
+      );
+      return;
+    }
+    const refCode = `RPT-2026-${String(1016 + reports.length).padStart(4, '0')}`;
+    const newReport = {
+      id: `rpt-${Date.now()}`,
+      referenceCode: refCode,
+      mealId: reportingMeal.id,
+      mealName: reportingMeal.name,
+      category: reportCategory,
+      description: reportDescription.trim(),
+      optionalContact: reportContact.trim() ? 'Private student contact on file' : '',
+      status: 'PENDING',
+      adminNotes: '',
+      submittedAt: new Date().toISOString(),
+    };
+    setReports((prev) => [newReport, ...prev]);
+    setReportError('');
+    setReportSuccessCode(refCode);
+  };
+
+  // Verifier Auth Controller (Matches POST /api/admin/auth/login)
+  const handleVerifierLogin = (e) => {
+    e.preventDefault();
+    if (!loginEmail.trim()) {
+      setLoginError('Please enter your verifier email address.');
+      return;
+    }
+    if (!loginPass.trim() || loginPass.length < 6) {
+      setLoginError('Verifier password must be at least 6 characters long.');
+      return;
+    }
+    setIsAdminLoggedIn(true);
+    setShowVerifierModal(false);
+    setLoginError('');
+    setLoginPass('');
+    setCurrentTab('admin');
+  };
+
+  // Admin Meal Transition Controller (Matches PATCH /api/admin/meals/:id/status)
+  const handleMealStatusChange = (meal, targetStatus) => {
+    const trans = canTransitionStatus(meal.status, targetStatus);
+    if (!trans.valid) {
+      setAdminFeedback({ type: 'error', text: trans.error });
+      return;
+    }
+    if (targetStatus === 'VERIFIED') {
+      const check = validateVerificationPrerequisites(meal);
+      if (!check.valid) {
+        setAdminFeedback({ type: 'error', text: check.error });
+        return;
+      }
+    }
+    const nowIso = new Date().toISOString();
+    setMeals((prev) =>
+      prev.map((m) =>
+        m.id === meal.id
+          ? {
+              ...m,
+              status: targetStatus,
+              verifiedByAdminName: targetStatus === 'VERIFIED' ? 'SSU-Verifier-01' : m.verifiedByAdminName,
+              verifiedAt: targetStatus === 'VERIFIED' ? nowIso : m.verifiedAt,
+            }
+          : m
+      )
+    );
+    setAuditLogs((prev) => [
+      {
+        id: `log-${Date.now()}`,
+        verifierLabel: 'SSU-Verifier-01',
+        action: `${targetStatus}_MEAL`,
+        targetId: meal.id,
+        summary: `${meal.name} transitioned from ${meal.status} to ${targetStatus}`,
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    setAdminFeedback({ type: 'success', text: `"${meal.name}" updated to ${targetStatus}.` });
+  };
+
+  // Admin Add Meal Controller (Matches POST /api/admin/meals)
+  const handleAddMeal = (e) => {
+    e.preventDefault();
+    const ingList = newMealIngredients
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!newMealName.trim()) {
+      setAddMealError('Meal name is required.');
+      return;
+    }
+    if (ingList.length === 0) {
+      setAddMealError('Enter at least one comma-separated ingredient so students can verify allergens.');
+      return;
+    }
+    const vendor = VENDORS.find((v) => v.id === newMealVendorId) || VENDORS[0];
+    const created = {
+      id: `meal-${Date.now()}`,
+      vendorId: vendor.id,
+      vendorName: vendor.name,
+      vendorLocation: vendor.location,
+      name: newMealName.trim(),
+      description: newMealDesc.trim() || 'Campus meal pending detailed stall review.',
+      price: Math.max(0, Number(newMealPrice) || 0),
+      imageUrl: '',
+      status: 'DRAFT',
+      verificationNotes: 'Newly created draft listing awaiting stall verification.',
+      verifiedByAdminName: null,
+      verifiedAt: null,
+      safetyNotes: 'Pending allergen check.',
+      ingredients: ingList,
+      allergens: newMealAllergens,
+      dietaryRestrictions: newMealDiet,
+      choiceCount: 0,
+    };
+    setMeals((prev) => [created, ...prev]);
+    setAuditLogs((prev) => [
+      {
+        id: `log-${Date.now()}`,
+        verifierLabel: 'SSU-Verifier-01',
+        action: 'CREATE_DRAFT_MEAL',
+        targetId: created.id,
+        summary: `Created draft listing "${created.name}" for ${vendor.name}`,
+        createdAt: new Date().toISOString(),
+      },
+      ...prev,
+    ]);
+    setShowAddMealModal(false);
+    setNewMealName('');
+    setNewMealDesc('');
+    setNewMealIngredients('');
+    setNewMealDiet([]);
+    setNewMealAllergens([]);
+    setAddMealError('');
+    setAdminFeedback({ type: 'success', text: `Draft "${created.name}" added to directory.` });
+  };
+
+  // Resolve Report Controller (Matches PATCH /api/admin/reports/:id)
+  const handleResolveReport = (rpt) => {
+    const nowIso = new Date().toISOString();
+    setReports((prev) =>
+      prev.map((r) =>
+        r.id === rpt.id
+          ? { ...r, status: 'RESOLVED', adminNotes: 'Resolved by SSU-Verifier-01 after stall check.' }
+          : r
+      )
+    );
+    setAuditLogs((prev) => [
+      {
+        id: `log-${Date.now()}`,
+        verifierLabel: 'SSU-Verifier-01',
+        action: 'RESOLVE_REPORT',
+        targetId: rpt.referenceCode,
+        summary: `Resolved report ${rpt.referenceCode} (${rpt.mealName})`,
+        createdAt: nowIso,
+      },
+      ...prev,
+    ]);
+    setAdminFeedback({ type: 'success', text: `Report ${rpt.referenceCode} marked RESOLVED.` });
+  };
+
+  return (
+    <div className="min-h-screen bg-[#f8f9f8] text-stone-900 flex flex-col font-sans antialiased">
+      {/* HEADER NAVBAR */}
+      <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-stone-200">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <button
+            type="button"
+            onClick={() => setCurrentTab('home')}
+            className="flex items-center gap-3 text-left min-h-[44px] shrink-0"
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#047857] text-white flex items-center justify-center font-extrabold text-sm">
+              CMG
+            </div>
+            <span className="font-extrabold text-base sm:text-lg text-stone-900 tracking-tight whitespace-nowrap">
+              Campus Meal Guide
+            </span>
+          </button>
+
+          <nav aria-label="Primary Navigation" className="hidden sm:flex items-center gap-2">
+            {[
+              { id: 'home', label: 'Home' },
+              { id: 'browse', label: 'Browse Meals' },
+              { id: 'about', label: 'About' },
+              ...(isAdminLoggedIn ? [{ id: 'admin', label: 'Admin Portal' }] : []),
+            ].map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setCurrentTab(item.id)}
+                className={`min-h-[44px] px-4 py-2 rounded-xl text-sm font-semibold transition whitespace-nowrap ${
+                  currentTab === item.id
+                    ? 'bg-emerald-50 text-[#065F46] underline decoration-2 underline-offset-4'
+                    : 'text-stone-700 hover:text-stone-900 hover:bg-stone-100'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="relative shrink-0">
+            {isAdminLoggedIn ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setVerifierMenuOpen((v) => !v)}
+                  className="min-h-[44px] flex items-center gap-2 pl-2.5 pr-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-300"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-[#047857] text-white flex items-center justify-center text-xs font-bold">
+                    V
+                  </div>
+                  <span className="text-sm font-semibold text-emerald-950">Verifier</span>
+                  <ChevronDown className="w-4 h-4 text-[#065F46]" />
+                </button>
+                {verifierMenuOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-60 rounded-2xl bg-white border border-stone-200 shadow-lg p-2 z-50">
+                    <div className="px-3 py-2 border-b border-stone-100">
+                      <p className="text-xs font-bold uppercase text-[#065F46]">Authorized Verifier</p>
+                      <p className="text-sm font-semibold text-stone-900">SSU-Verifier-01 · Bulan</p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAdminLoggedIn(false);
+                        setVerifierMenuOpen(false);
+                        setCurrentTab('home');
+                      }}
+                      className="w-full min-h-[44px] mt-1 flex items-center gap-2 px-3 rounded-xl text-sm font-semibold text-[#B91C1C] hover:bg-rose-50"
+                    >
+                      <LogOut className="w-4 h-4" />
+                      Log out
+                    </button>
+                  </div>
+                )}
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setShowVerifierModal(true)}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-[#047857] hover:bg-[#065F46] text-sm font-semibold text-white transition"
+              >
+                Verifier Sign In
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* MOBILE BOTTOM NAVIGATION BAR */}
+      <nav
+        aria-label="Mobile Bottom Navigation"
+        className="sm:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-stone-200 px-2 py-1"
+      >
+        <div className={`grid ${isAdminLoggedIn ? 'grid-cols-4' : 'grid-cols-3'} gap-1`}>
+          {[
+            { id: 'home', label: 'Home' },
+            { id: 'browse', label: 'Browse' },
+            { id: 'about', label: 'About' },
+            ...(isAdminLoggedIn ? [{ id: 'admin', label: 'Admin' }] : []),
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setCurrentTab(t.id)}
+              className={`min-h-[44px] rounded-xl text-xs font-bold ${
+                currentTab === t.id ? 'bg-emerald-50 text-[#065F46]' : 'text-stone-700'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {/* MAIN VIEWS */}
+      <main className="flex-1 pb-24 sm:pb-12">
+        {/* HOME PAGE */}
+        {currentTab === 'home' && (
+          <div className="space-y-12">
+            <section className="pt-12 pb-14 bg-gradient-to-b from-[#E9F7F0] via-[#F4FBF7] to-[#F8F9F8] border-b border-stone-200/70">
+              <div className="max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-5">
+                <p className="text-sm font-bold text-[#065F46]">
+                  Sorsogon State University · Bulan Campus
+                </p>
+                <h1 className="text-3xl sm:text-5xl font-extrabold text-stone-900 tracking-tight leading-[1.15]">
+                  Discover Affordable, Verified Meals Suited to Your Dietary Needs.
+                </h1>
+                <p className="max-w-xl mx-auto text-base text-stone-800 font-medium leading-relaxed">
+                  Never guess what is in your campus food again. Browse verified ingredients, allergens, and dietary classifications from stalls across Bulan Campus starting at ₱25.
+                </p>
+
+                <div className="max-w-2xl mx-auto pt-2 text-left">
+                  <label htmlFor="home-meal-search" className="block text-sm font-bold text-stone-800 mb-2">
+                    Search Campus Meals, Stalls, or Ingredients
+                  </label>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setBrowseSearch(homeSearch);
+                      setPage(1);
+                      setCurrentTab('browse');
+                    }}
+                    className="flex flex-col sm:flex-row gap-2 rounded-2xl bg-white border border-stone-300 shadow-md p-1.5"
+                  >
+                    <input
+                      id="home-meal-search"
+                      type="text"
+                      value={homeSearch}
+                      onChange={(e) => setHomeSearch(e.target.value)}
+                      placeholder="e.g., munggo, halal chicken, bihon..."
+                      className="w-full min-h-[44px] px-4 py-2 text-base text-stone-900 placeholder-stone-500 focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white font-bold text-sm sm:text-base transition shrink-0"
+                    >
+                      Find Your Meal →
+                    </button>
+                  </form>
+                </div>
+
+                <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
+                  <span className="text-sm text-stone-800 font-bold mr-1">Quick Dietary Filters:</span>
+                  {DIETARY_OPTIONS.map((diet) => (
+                    <button
+                      key={diet}
+                      type="button"
+                      onClick={() => {
+                        setSelectedDietary([diet]);
+                        setPage(1);
+                        setCurrentTab('browse');
+                      }}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-stone-300 text-sm font-semibold text-stone-800 hover:text-[#065F46] transition"
+                    >
+                      {diet}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </section>
+
+            <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                <div>
+                  <p className="text-sm font-bold uppercase tracking-wider text-[#065F46] mb-1">
+                    Verified Campus Listings
+                  </p>
+                  <h2 className="text-2xl sm:text-[28px] font-extrabold text-stone-900">
+                    Popular Verified Student Choices
+                  </h2>
+                  <p className="text-base text-stone-600 mt-1">
+                    Live records from SSU Bulan canteens, audited by student verifiers.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCurrentTab('browse')}
+                  className="min-h-[44px] px-5 py-2.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 text-stone-900 text-sm font-bold"
+                >
+                  View All Directory Meals →
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                {featuredMeals.map((meal) => (
+                  <MealCard
+                    key={meal.id}
+                    meal={meal}
+                    isChosen={chosenMealIds.has(meal.id)}
+                    onToggleChoice={handleToggleChoice}
+                    onSelect={(m) => setSelectedMealId(m.id)}
+                    onReport={(m) => {
+                      setReportSuccessCode('');
+                      setReportError('');
+                      setReportingMeal(m);
+                    }}
+                  />
+                ))}
+              </div>
+            </section>
+          </div>
+        )}
+
+        {/* BROWSE MEALS PAGE */}
+        {currentTab === 'browse' && (
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div>
+                <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900">SSU Bulan Meal Directory</h1>
+                <p className="text-base text-stone-600 mt-1">
+                  Displaying only currently verified meals audited by SSU Bulan Campus verifiers.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBrowseSearch('');
+                  setSelectedDietary([]);
+                  setMaxPrice('');
+                  setSortOrder('newest');
+                  setPage(1);
+                }}
+                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white border border-stone-300 text-sm font-bold text-stone-800 hover:bg-stone-50"
+              >
+                Reset All Filters
+              </button>
+            </div>
+
+            <div className="bg-white rounded-2xl p-4 sm:p-6 border border-stone-200 space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="md:col-span-3">
+                  <label htmlFor="browse-meal-search" className="block text-sm font-bold text-stone-800 mb-1.5">
+                    Search Meal, Stall, or Ingredient
+                  </label>
+                  <input
+                    id="browse-meal-search"
+                    type="text"
+                    value={browseSearch}
+                    onChange={(e) => {
+                      setBrowseSearch(e.target.value);
+                      setPage(1);
+                    }}
+                    placeholder="e.g., Monggo, School Canteen, tofu..."
+                    className="w-full min-h-[44px] px-4 rounded-xl border border-stone-300 text-base text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#047857]"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="browse-sort" className="block text-sm font-bold text-stone-800 mb-1.5">
+                    Sort Meals
+                  </label>
+                  <select
+                    id="browse-sort"
+                    value={sortOrder}
+                    onChange={(e) => setSortOrder(e.target.value)}
+                    className="w-full min-h-[44px] px-3.5 rounded-xl border border-stone-300 bg-white text-base text-stone-900"
+                  >
+                    <option value="newest">Recently Verified</option>
+                    <option value="price_asc">Price (Low to High)</option>
+                    <option value="price_desc">Price (High to Low)</option>
+                    <option value="most_chosen">Most Chosen</option>
+                    <option value="name_asc">Name (A-Z)</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-sm font-bold text-stone-800 mb-2">Dietary Restrictions (Select one or more)</p>
+                <div className="flex flex-wrap gap-2">
+                  {DIETARY_OPTIONS.map((diet) => {
+                    const active = selectedDietary.includes(diet);
+                    return (
+                      <button
+                        key={diet}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => {
+                          setPage(1);
+                          setSelectedDietary((prev) =>
+                            prev.includes(diet) ? prev.filter((x) => x !== diet) : [...prev, diet]
+                          );
+                        }}
+                        className={`min-h-[44px] px-4 rounded-xl text-sm font-semibold border transition ${
+                          active ? 'bg-[#047857] text-white border-[#047857]' : 'bg-white text-stone-800 border-stone-300'
+                        }`}
+                      >
+                        {diet}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="pt-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-bold text-stone-800 mr-1">Max Price:</span>
+                  {['', 20, 35, 50, 75, 100].map((p) => (
+                    <button
+                      key={String(p)}
+                      type="button"
+                      onClick={() => {
+                        setMaxPrice(p);
+                        setPage(1);
+                      }}
+                      className={`min-h-[44px] min-w-[44px] px-4 rounded-xl text-sm font-semibold border tabular-nums ${
+                        maxPrice === p ? 'bg-[#047857] text-white border-[#047857]' : 'bg-white text-stone-800 border-stone-300'
+                      }`}
+                    >
+                      {p === '' ? 'Any' : `<= ₱${p}`}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-sm font-medium text-stone-700 tabular-nums">
+                  Showing {paginatedMeals.length} of {verifiedMeals.length} verified dishes
+                </span>
+              </div>
+            </div>
+
+            {paginatedMeals.length > 0 ? (
+              <div className="space-y-8">
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {paginatedMeals.map((meal) => (
+                    <MealCard
+                      key={meal.id}
+                      meal={meal}
+                      isChosen={chosenMealIds.has(meal.id)}
+                      onToggleChoice={handleToggleChoice}
+                      onSelect={(m) => setSelectedMealId(m.id)}
+                      onReport={(m) => {
+                        setReportSuccessCode('');
+                        setReportError('');
+                        setReportingMeal(m);
+                      }}
+                    />
+                  ))}
+                </div>
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => p - 1)}
+                    className="min-h-[44px] min-w-[44px] px-5 rounded-xl bg-white border border-stone-300 text-sm font-semibold disabled:opacity-45"
+                  >
+                    Previous
+                  </button>
+                  <span className="text-sm font-medium text-stone-700 tabular-nums">
+                    Page {page} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={page >= totalPages}
+                    onClick={() => setPage((p) => p + 1)}
+                    className="min-h-[44px] min-w-[44px] px-5 rounded-xl bg-white border border-stone-300 text-sm font-semibold disabled:opacity-45"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center py-16 px-4 bg-white rounded-3xl border border-stone-200 space-y-4">
+                <SlidersHorizontal className="w-10 h-10 mx-auto text-stone-500" />
+                <h3 className="text-xl font-bold text-stone-900">No Verified Meals Match Your Filters</h3>
+                <p className="text-base text-stone-600 max-w-md mx-auto">
+                  Try broadening your search term, clearing dietary filters, or raising your maximum price limit.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBrowseSearch('');
+                    setSelectedDietary([]);
+                    setMaxPrice('');
+                    setPage(1);
+                  }}
+                  className="min-h-[44px] px-6 rounded-xl bg-[#047857] text-white font-bold text-sm"
+                >
+                  Reset All Filters
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ABOUT PAGE */}
+        {currentTab === 'about' && (
+          <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-6">
+            <div className="bg-white rounded-3xl p-8 border border-stone-200 space-y-4">
+              <span className="inline-block px-3 py-1 rounded-full bg-emerald-50 text-[#065F46] text-xs font-bold uppercase">
+                About Campus Meal Guide
+              </span>
+              <h1 className="text-3xl font-extrabold text-stone-900">
+                Trusted Food Transparency at Sorsogon State University — Bulan Campus
+              </h1>
+              <p className="text-base text-stone-700 leading-relaxed">
+                Campus Meal Guide helps SSU Bulan students identify affordable, safe meals suited to Halal, Vegan, Vegetarian, Gluten-Free, Lactose-Free, and Nut-Free needs.
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2">
+                <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200">
+                  <p className="font-bold text-[#065F46] mb-1">In-Person Verification</p>
+                  <p className="text-base text-stone-700">Stall recipes and ingredients are checked on campus before meals go live.</p>
+                </div>
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200">
+                  <p className="font-bold text-[#78350F] mb-1">Student Feedback Loop</p>
+                  <p className="text-base text-stone-700">Student inaccuracy reports immediately trigger verifier stall re-checks.</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ADMIN & VERIFIER PORTAL */}
+        {currentTab === 'admin' && (
+          <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+            {!isAdminLoggedIn ? (
+              <div className="max-w-xl mx-auto py-16 text-center space-y-4">
+                <Lock className="w-10 h-10 mx-auto text-[#047857]" />
+                <h2 className="text-2xl font-black text-stone-900">Verifier Authentication Required</h2>
+                <button
+                  type="button"
+                  onClick={() => setShowVerifierModal(true)}
+                  className="min-h-[44px] px-6 rounded-xl bg-[#047857] text-white font-bold text-sm"
+                >
+                  Sign In as Verifier
+                </button>
+              </div>
+            ) : (
+              <>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h1 className="text-2xl sm:text-3xl font-extrabold text-stone-900">
+                      Verifier Audit Portal
+                    </h1>
+                    <p className="text-base text-stone-600">
+                      SSU Bulan Campus Directory Records · Signed in as SSU-Verifier-01
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowAddMealModal(true)}
+                      className="min-h-[44px] px-4 rounded-xl bg-[#047857] text-white text-sm font-bold flex items-center gap-1.5"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Add Draft Meal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMeals(INITIAL_MEALS);
+                        setReports(INITIAL_REPORTS);
+                        setAdminFeedback({ type: 'success', text: 'Restored default SSU Bulan campus menu.' });
+                      }}
+                      className="min-h-[44px] px-4 rounded-xl bg-white border border-stone-300 text-stone-800 text-sm font-bold flex items-center gap-1.5"
+                    >
+                      <RotateCcw className="w-4 h-4" />
+                      Restore Default Menu
+                    </button>
+                  </div>
+                </div>
+
+                {adminFeedback && (
+                  <div
+                    role="status"
+                    className={`p-4 rounded-2xl border text-base font-semibold flex items-center justify-between ${
+                      adminFeedback.type === 'error'
+                        ? 'bg-rose-50 border-rose-300 text-[#B91C1C]'
+                        : 'bg-emerald-50 border-emerald-300 text-[#065F46]'
+                    }`}
+                  >
+                    <span>{adminFeedback.text}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAdminFeedback(null)}
+                      aria-label="Dismiss notification"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+                  {[
+                    { label: 'Verified Meals', val: meals.filter((m) => m.status === 'VERIFIED').length, cls: 'text-[#047857]' },
+                    { label: 'Draft Queue', val: meals.filter((m) => m.status === 'DRAFT').length, cls: 'text-[#78350F]' },
+                    { label: 'Flagged Listings', val: meals.filter((m) => m.status === 'FLAGGED').length, cls: 'text-[#B91C1C]' },
+                    { label: 'Open Reports', val: reports.filter((r) => r.status !== 'RESOLVED').length, cls: 'text-stone-900' },
+                  ].map((kpi) => (
+                    <div key={kpi.label} className="bg-white rounded-2xl border border-stone-200 p-4">
+                      <p className="text-sm font-bold text-stone-600">{kpi.label}</p>
+                      <p className={`text-3xl font-extrabold mt-1 tabular-nums ${kpi.cls}`}>{kpi.val}</p>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {[
+                    { id: 'meals', label: 'Meal Directory & Verification', icon: ClipboardList },
+                    { id: 'reports', label: 'Student Reports', icon: Flag },
+                    { id: 'logs', label: 'Audit Trail', icon: History },
+                  ].map((t) => {
+                    const Icon = t.icon;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => setAdminTab(t.id)}
+                        className={`min-h-[44px] px-4 rounded-xl text-sm font-bold flex items-center gap-2 ${
+                          adminTab === t.id
+                            ? 'bg-[#047857] text-white'
+                            : 'bg-white border border-stone-300 text-stone-800'
+                        }`}
+                      >
+                        <Icon className="w-4 h-4" />
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {adminTab === 'meals' && (
+                  <div className="bg-white rounded-2xl border border-stone-200 p-5 space-y-4">
+                    <div className="flex flex-col sm:flex-row gap-3 justify-between">
+                      <div className="flex-1">
+                        <label htmlFor="admin-meal-search" className="block text-sm font-bold text-stone-800 mb-1">
+                          Search Directory Meals
+                        </label>
+                        <input
+                          id="admin-meal-search"
+                          type="text"
+                          value={adminSearch}
+                          onChange={(e) => setAdminSearch(e.target.value)}
+                          placeholder="Search by meal or stall..."
+                          className="w-full min-h-[44px] px-3.5 rounded-xl border border-stone-300 text-base"
+                        />
+                      </div>
+                      <div className="flex flex-wrap items-end gap-1.5">
+                        {['ALL', 'VERIFIED', 'DRAFT', 'FLAGGED', 'ARCHIVED'].map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            onClick={() => setAdminStatusFilter(st)}
+                            className={`min-h-[44px] px-3 rounded-xl text-xs font-bold ${
+                              adminStatusFilter === st
+                                ? 'bg-[#047857] text-white'
+                                : 'bg-stone-100 text-stone-800'
+                            }`}
+                          >
+                            {st}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-stone-200">
+                      {adminFilteredMeals.map((m) => (
+                        <div key={m.id} className="py-4 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                          <div className="space-y-1">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <StatusBadge status={m.status} />
+                              <span className="font-bold text-base text-stone-900">{m.name}</span>
+                            </div>
+                            <p className="text-sm text-stone-600">
+                              {m.vendorName} · ₱{m.price.toFixed(2)} · {m.ingredients.length} ingredients
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap gap-2">
+                            {m.status !== 'VERIFIED' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMealStatusChange(m, 'VERIFIED')}
+                                className="min-h-[44px] px-4 rounded-xl bg-[#047857] text-white text-sm font-bold"
+                              >
+                                Verify
+                              </button>
+                            )}
+                            {m.status === 'VERIFIED' && (
+                              <button
+                                type="button"
+                                onClick={() => handleMealStatusChange(m, 'FLAGGED')}
+                                className="min-h-[44px] px-4 rounded-xl bg-[#B91C1C] text-white text-sm font-bold"
+                              >
+                                Flag
+                              </button>
+                            )}
+                            {m.status !== 'ARCHIVED' ? (
+                              <button
+                                type="button"
+                                onClick={() => handleMealStatusChange(m, 'ARCHIVED')}
+                                className="min-h-[44px] px-4 rounded-xl border border-stone-300 bg-white text-stone-800 text-sm font-bold"
+                              >
+                                Archive
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => handleMealStatusChange(m, 'DRAFT')}
+                                className="min-h-[44px] px-4 rounded-xl border border-stone-300 bg-white text-stone-800 text-sm font-bold"
+                              >
+                                Reopen Draft
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {adminTab === 'reports' && (
+                  <div className="space-y-3">
+                    {reports.map((rpt) => (
+                      <div key={rpt.id} className="bg-white rounded-2xl border border-stone-200 p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                        <div className="space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono text-xs font-bold px-2.5 py-1 rounded bg-stone-100 text-stone-900">
+                              {rpt.referenceCode}
+                            </span>
+                            <span className="text-xs font-bold text-[#065F46]">{rpt.status}</span>
+                          </div>
+                          <h3 className="text-base font-bold text-stone-900">
+                            {rpt.mealName} · {rpt.category}
+                          </h3>
+                          <p className="text-base text-stone-700">{rpt.description}</p>
+                        </div>
+                        {rpt.status !== 'RESOLVED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleResolveReport(rpt)}
+                            className="min-h-[44px] px-4 rounded-xl bg-[#047857] text-white text-sm font-bold shrink-0"
+                          >
+                            Mark Resolved
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {adminTab === 'logs' && (
+                  <div className="bg-white rounded-2xl border border-stone-200 divide-y divide-stone-200">
+                    {auditLogs.map((log) => (
+                      <div key={log.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <p className="text-sm font-bold text-stone-900">
+                            {log.verifierLabel} · {log.action}
+                          </p>
+                          <p className="text-base text-stone-700">{log.summary}</p>
+                        </div>
+                        <span className="text-xs text-stone-600 tabular-nums">
+                          {new Date(log.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </main>
+
+      {/* FOOTER */}
+      <footer className="bg-[#1A1B19] text-stone-200 pt-10 pb-24 sm:pb-8 border-t border-stone-800 mt-auto">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <p className="font-bold text-white text-lg">Campus Meal Guide · SSU Bulan</p>
+            <p className="text-sm text-stone-300">
+              In-person verified student meal directory. Always notify vendors of severe allergies.
+            </p>
+          </div>
+          <p className="text-sm text-stone-300">© 2026 Team DOY · SSU Bulan Campus</p>
+        </div>
+      </footer>
+
+      {/* MEAL DETAIL MODAL */}
+      {selectedMeal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4"
+          onClick={() => setSelectedMealId(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between gap-4">
+              <h2 className="text-xl font-extrabold text-stone-900">{selectedMeal.name}</h2>
+              <button
+                type="button"
+                onClick={() => setSelectedMealId(null)}
+                aria-label="Close meal details"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-6 overflow-y-auto space-y-4">
+              <div className="flex items-center justify-between bg-[#fbf6ea] border border-amber-200 rounded-2xl p-4">
+                <div>
+                  <StatusBadge status={selectedMeal.status} />
+                  <p className="text-sm font-semibold text-stone-800 mt-1.5">
+                    {selectedMeal.vendorName} · {selectedMeal.vendorLocation}
+                  </p>
+                </div>
+                <div className="px-4 py-2 rounded-xl bg-white border border-stone-300 font-black text-lg">
+                  ₱{selectedMeal.price.toFixed(2)}
+                </div>
+              </div>
+              <p className="text-base text-stone-800 leading-relaxed">{selectedMeal.description}</p>
+              <div>
+                <h4 className="text-xs font-bold uppercase text-stone-700 mb-2">Verified Ingredients</h4>
+                <ul className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {selectedMeal.ingredients.map((ing) => (
+                    <li key={ing} className="flex items-center gap-2 px-3 py-2 rounded-xl bg-stone-50 border border-stone-200 text-base">
+                      <Check className="w-4 h-4 text-[#047857]" />
+                      {ing}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              {selectedMeal.allergens.length > 0 && (
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-base text-[#78350F] font-semibold flex items-center gap-2">
+                  <AlertTriangle className="w-5 h-5 shrink-0" />
+                  Contains declared allergen(s): {selectedMeal.allergens.join(' · ')}
+                </div>
+              )}
+              <div className="p-4 rounded-2xl bg-stone-50 border border-stone-200 text-base text-stone-800 space-y-1">
+                <p className="font-bold">Audit Notes ({selectedMeal.verifiedByAdminName || 'Pending'}):</p>
+                <p>{selectedMeal.verificationNotes}</p>
+                <p className="font-semibold">Safety Notice: {selectedMeal.safetyNotes}</p>
+              </div>
+            </div>
+            <div className="px-6 py-4 border-t border-stone-200 flex flex-wrap items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => handleToggleChoice(selectedMeal.id)}
+                className={`min-h-[44px] px-5 rounded-xl text-base font-bold ${
+                  chosenMealIds.has(selectedMeal.id)
+                    ? 'bg-emerald-50 text-[#065F46] border border-[#047857]'
+                    : 'bg-[#047857] text-white'
+                }`}
+              >
+                {chosenMealIds.has(selectedMeal.id)
+                  ? `Chosen (${selectedMeal.choiceCount}) · Undo`
+                  : `I Chose This Meal (${selectedMeal.choiceCount})`}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = selectedMeal;
+                  setSelectedMealId(null);
+                  setReportSuccessCode('');
+                  setReportError('');
+                  setReportingMeal(target);
+                }}
+                className="min-h-[44px] px-4 rounded-xl border border-rose-300 text-[#B91C1C] font-bold text-sm"
+              >
+                Report Incorrect Info
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* REPORT MODAL */}
+      {reportingMeal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/60 flex items-center justify-center p-4"
+          onClick={() => setReportingMeal(null)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-lg w-full overflow-hidden border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
+              <h3 className="font-extrabold text-lg text-stone-900">Report Inaccurate Information</h3>
+              <button
+                type="button"
+                onClick={() => setReportingMeal(null)}
+                aria-label="Close report dialog"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {reportSuccessCode ? (
+              <div className="p-6 text-center space-y-4">
+                <CheckCircle2 className="w-10 h-10 mx-auto text-[#047857]" />
+                <h4 className="text-xl font-bold text-stone-900">Report Submitted Successfully</h4>
+                <p className="text-base text-stone-700">
+                  Reference Code: <strong className="font-mono text-[#065F46]">{reportSuccessCode}</strong>
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReportingMeal(null);
+                    setReportDescription('');
+                    setReportContact('');
+                  }}
+                  className="w-full min-h-[44px] rounded-xl bg-stone-900 text-white font-bold text-base"
+                >
+                  Done
+                </button>
+              </div>
+            ) : (
+              <form onSubmit={handleReportSubmit} noValidate className="p-6 space-y-4">
+                <p className="text-sm font-bold text-[#065F46]">{reportingMeal.name}</p>
+                {reportError && (
+                  <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-sm font-medium text-[#991B1B] flex gap-2">
+                    <AlertCircle className="w-5 h-5 text-[#B91C1C] shrink-0" />
+                    <span>{reportError}</span>
+                  </div>
+                )}
+                <div>
+                  <label htmlFor="rpt-cat" className="block text-sm font-bold text-stone-800 mb-1">
+                    Report Category
+                  </label>
+                  <select
+                    id="rpt-cat"
+                    value={reportCategory}
+                    onChange={(e) => setReportCategory(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 bg-white text-base"
+                  >
+                    {REPORT_CATEGORIES.map((c) => (
+                      <option key={c}>{c}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="rpt-desc" className="block text-sm font-bold text-stone-800 mb-1">
+                    Description of the Issue (Minimum 8 characters)
+                  </label>
+                  <textarea
+                    id="rpt-desc"
+                    rows={4}
+                    value={reportDescription}
+                    onChange={(e) => {
+                      setReportDescription(e.target.value);
+                      if (reportError) setReportError('');
+                    }}
+                    placeholder="Explain what ingredient or price changed..."
+                    className="w-full p-3 rounded-xl border border-stone-300 text-base"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="rpt-contact" className="block text-sm font-bold text-stone-800 mb-1">
+                    Optional Contact Info
+                  </label>
+                  <input
+                    id="rpt-contact"
+                    type="text"
+                    value={reportContact}
+                    onChange={(e) => setReportContact(e.target.value)}
+                    placeholder="Student email or mobile (optional)"
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 text-base"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setReportingMeal(null)}
+                    className="min-h-[44px] px-5 rounded-xl border border-stone-300 font-bold text-sm"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-6 rounded-xl bg-[#B91C1C] text-white font-bold text-sm"
+                  >
+                    Submit Report
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* VERIFIER SIGN-IN MODAL */}
+      {showVerifierModal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4"
+          onClick={() => setShowVerifierModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-[440px] w-full p-7 space-y-5 border border-stone-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-extrabold text-xl text-stone-900">SSU Verifier Sign In</h3>
+              <button
+                type="button"
+                onClick={() => setShowVerifierModal(false)}
+                aria-label="Close sign in dialog"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {loginError && (
+              <div role="alert" className="p-3.5 rounded-xl bg-rose-50 border border-rose-300 text-sm font-medium text-[#991B1B]">
+                {loginError}
+              </div>
+            )}
+            <form onSubmit={handleVerifierLogin} noValidate className="space-y-4">
+              <div>
+                <label htmlFor="v-email" className="block text-sm font-bold text-stone-800 mb-1">
+                  Verifier Email Address
+                </label>
+                <input
+                  id="v-email"
+                  type="email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="verifier@sorsu.edu.ph"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-stone-300 text-base"
+                />
+              </div>
+              <div>
+                <label htmlFor="v-pass" className="block text-sm font-bold text-stone-800 mb-1">
+                  Verifier Password
+                </label>
+                <div className="relative">
+                  <input
+                    id="v-pass"
+                    type={showPass ? 'text' : 'password'}
+                    value={loginPass}
+                    onChange={(e) => setLoginPass(e.target.value)}
+                    placeholder="Enter verifier password"
+                    className="w-full min-h-[44px] pl-3.5 pr-12 rounded-xl border border-stone-300 text-base"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPass((v) => !v)}
+                    aria-label="Toggle password visibility"
+                    className="absolute right-0 top-0 min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-600"
+                  >
+                    {showPass ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-xl bg-[#047857] text-white font-bold text-sm"
+              >
+                Sign In
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ADMIN ADD DRAFT MEAL MODAL */}
+      {showAddMealModal && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-900/50 flex items-center justify-center p-4"
+          onClick={() => setShowAddMealModal(false)}
+        >
+          <div
+            className="bg-white rounded-3xl max-w-xl w-full p-6 space-y-4 max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-extrabold text-stone-900">Add Draft Meal</h3>
+              <button
+                type="button"
+                onClick={() => setShowAddMealModal(false)}
+                aria-label="Close form"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-300 flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            {addMealError && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-sm text-[#B91C1C] font-semibold">
+                {addMealError}
+              </div>
+            )}
+            <form onSubmit={handleAddMeal} className="space-y-4">
+              <div>
+                <label htmlFor="m-name" className="block text-sm font-bold text-stone-800 mb-1">
+                  Meal Name
+                </label>
+                <input
+                  id="m-name"
+                  type="text"
+                  value={newMealName}
+                  onChange={(e) => setNewMealName(e.target.value)}
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 text-base"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="m-vendor" className="block text-sm font-bold text-stone-800 mb-1">
+                    Campus Stall
+                  </label>
+                  <select
+                    id="m-vendor"
+                    value={newMealVendorId}
+                    onChange={(e) => setNewMealVendorId(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 bg-white text-base"
+                  >
+                    {VENDORS.map((v) => (
+                      <option key={v.id} value={v.id}>{v.name}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="m-price" className="block text-sm font-bold text-stone-800 mb-1">
+                    Price (PHP)
+                  </label>
+                  <input
+                    id="m-price"
+                    type="number"
+                    value={newMealPrice}
+                    onChange={(e) => setNewMealPrice(e.target.value)}
+                    className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 text-base"
+                  />
+                </div>
+              </div>
+              <div>
+                <label htmlFor="m-ing" className="block text-sm font-bold text-stone-800 mb-1">
+                  Ingredients (Comma-separated)
+                </label>
+                <input
+                  id="m-ing"
+                  type="text"
+                  value={newMealIngredients}
+                  onChange={(e) => setNewMealIngredients(e.target.value)}
+                  placeholder="Rice, ginger, garlic"
+                  className="w-full min-h-[44px] px-3 rounded-xl border border-stone-300 text-base"
+                />
+              </div>
+              <div>
+                <label htmlFor="m-desc" className="block text-sm font-bold text-stone-800 mb-1">
+                  Description
+                </label>
+                <textarea
+                  id="m-desc"
+                  rows={2}
+                  value={newMealDesc}
+                  onChange={(e) => setNewMealDesc(e.target.value)}
+                  className="w-full p-3 rounded-xl border border-stone-300 text-base"
+                />
+              </div>
+              <div>
+                <p className="text-sm font-bold text-stone-800 mb-1.5">Dietary Tags</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {DIETARY_OPTIONS.map((d) => {
+                    const active = newMealDiet.includes(d);
+                    return (
+                      <button
+                        key={d}
+                        type="button"
+                        onClick={() =>
+                          setNewMealDiet((prev) => (active ? prev.filter((x) => x !== d) : [...prev, d]))
+                        }
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold border ${
+                          active ? 'bg-[#047857] text-white border-[#047857]' : 'bg-white text-stone-800 border-stone-300'
+                        }`}
+                      >
+                        {d}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div>
+                <p className="text-sm font-bold text-stone-800 mb-1.5">Declared Allergens</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {ALLERGEN_OPTIONS.map((a) => {
+                    const active = newMealAllergens.includes(a);
+                    return (
+                      <button
+                        key={a}
+                        type="button"
+                        onClick={() =>
+                          setNewMealAllergens((prev) => (active ? prev.filter((x) => x !== a) : [...prev, a]))
+                        }
+                        className={`min-h-[44px] px-3 rounded-xl text-xs font-bold border ${
+                          active ? 'bg-amber-100 text-[#78350F] border-amber-400' : 'bg-white text-stone-800 border-stone-300'
+                        }`}
+                      >
+                        {a}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <button
+                type="submit"
+                className="w-full min-h-[44px] rounded-xl bg-[#047857] text-white font-bold text-sm"
+              >
+                Save Draft Meal
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

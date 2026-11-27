@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Utensils, Check, X } from 'lucide-react';
+import { Utensils, Check, X, CheckCircle2 } from 'lucide-react';
 
 const LOCAL_MEAL_PHOTO_MAP = [
   { match: 'monggo', src: '/assets/aistudio/Ginisang_Monggo_with_Malunggay__Pork-Free__ad6fe8c0.jpg' },
@@ -64,7 +64,7 @@ export const MealCard = ({
   return (
     <article
       onClick={() => onSelect(meal)}
-      className="bg-white rounded-2xl border border-stone-200 shadow-2xs hover:shadow-md hover:border-emerald-300 transition-all cursor-pointer flex flex-col overflow-hidden group"
+      className="bg-white rounded-2xl border border-stone-200 shadow-2xs hover:shadow-md hover:border-[#047857] transition-all cursor-pointer flex flex-col overflow-hidden group"
     >
       {/* Meal Photo Container */}
       <div className="relative aspect-[4/3] w-full bg-emerald-50/40 overflow-hidden">
@@ -78,19 +78,22 @@ export const MealCard = ({
             loading="lazy"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-emerald-50 to-stone-100 text-emerald-700/70 px-4 text-center">
-            <Utensils className="w-7 h-7" />
-            <span className="text-xs font-medium text-stone-600 line-clamp-1">{meal.name}</span>
+          <div className="w-full h-full flex flex-col items-center justify-center gap-2 bg-gradient-to-br from-emerald-50 to-stone-100 text-[#047857] px-6 text-center">
+            <Utensils className="w-8 h-8" />
+            <span className="text-sm font-semibold text-stone-800 line-clamp-2 max-w-full">
+              {meal.name}
+            </span>
           </div>
         )}
 
-        {/* Verification Badge */}
-        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-[#059669]/95 text-white text-[11px] font-bold tracking-wide backdrop-blur-xs shadow-xs">
-          VERIFIED • {formattedDate}
+        {/* Verification Badge (Icon + Text, WCAG >= 4.5:1) */}
+        <div className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#047857] text-white text-xs font-bold tracking-wide shadow-xs">
+          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+          <span>VERIFIED · {formattedDate}</span>
         </div>
 
         {/* Price Tag */}
-        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-white/95 text-stone-900 font-extrabold text-sm shadow-sm border border-stone-200/80 tabular-nums">
+        <div className="absolute bottom-3 right-3 px-3 py-1 rounded-xl bg-white/95 text-stone-900 font-extrabold text-base shadow-sm border border-stone-200 tabular-nums">
           ₱{Number(meal.price || 0).toFixed(2)}
         </div>
       </div>
@@ -98,55 +101,48 @@ export const MealCard = ({
       {/* Content Section */}
       <div className="p-5 flex-1 flex flex-col">
         <div>
-          {/* Vendor & Location */}
-          <p className="text-[11px] text-stone-500 mb-1 truncate">
-            {meal.vendorName || 'Campus Vendor'} • {meal.vendorLocation || 'SSU Bulan'}
+          {/* Vendor & Location (clean unboxed metadata) */}
+          <p className="text-sm font-medium text-stone-600 mb-1 truncate">
+            {meal.vendorName || 'Campus Vendor'} · {meal.vendorLocation || 'SSU Bulan'}
           </p>
 
-          {/* Meal Title */}
-          <h3 className="font-bold text-[15px] text-stone-900 group-hover:text-emerald-700 transition line-clamp-1 mb-1.5">
+          {/* Meal Title (never cut mid-word) */}
+          <h3 className="font-bold text-lg text-stone-900 group-hover:text-[#047857] transition line-clamp-2 leading-snug mb-2">
             {meal.name}
           </h3>
 
-          {/* Description */}
-          <p className="text-xs text-stone-600 line-clamp-2 leading-relaxed mb-3">
+          {/* Description (>=16px body text) */}
+          <p className="text-base text-stone-700 line-clamp-2 leading-relaxed mb-3">
             {meal.description}
           </p>
 
-          {/* Dietary Labels */}
+          {/* Dietary Labels (clean unboxed inline text) */}
           {visibleDietary.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mb-3">
-              {visibleDietary.map((diet) => (
-                <span
-                  key={diet}
-                  className="px-2 py-0.5 rounded-md text-[11px] font-medium bg-emerald-50 text-emerald-800 border border-emerald-200/70"
-                >
-                  {diet}
-                </span>
-              ))}
-            </div>
+            <p className="text-sm font-semibold text-[#065F46] mb-3">
+              {visibleDietary.join(' · ')}
+            </p>
           )}
 
           {/* Declared Allergens Bar */}
           {meal.allergens && meal.allergens.length > 0 && (
-            <div className="text-[11px] text-amber-800 bg-amber-50 px-2.5 py-1.5 rounded-lg border border-amber-200/80 mb-3 truncate">
-              <span className="font-semibold">Declared Allergens: </span>
+            <div className="text-sm text-[#78350F] bg-amber-50 px-3 py-2 rounded-lg border border-amber-200 mb-3">
+              <span className="font-bold">Declared Allergens: </span>
               <span>{meal.allergens.join(', ')}</span>
             </div>
           )}
         </div>
 
-        {/* Footer Actions */}
-        <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-2 mt-auto">
+        {/* Footer Actions (>= 44x44px touch targets) */}
+        <div className="pt-3 border-t border-stone-200 flex items-center justify-between gap-2 mt-auto">
           <button
             type="button"
             onClick={handleChoiceClick}
             disabled={choiceLoading}
             aria-pressed={isChosen}
-            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition tabular-nums whitespace-nowrap shrink-0 disabled:opacity-60 ${
+            className={`min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition tabular-nums whitespace-nowrap shrink-0 disabled:opacity-60 ${
               isChosen
-                ? 'bg-emerald-50 text-emerald-800 border border-emerald-300 hover:bg-rose-50 hover:text-rose-700 hover:border-rose-300'
-                : 'bg-[#059669] hover:bg-[#047857] text-white active:scale-[0.98]'
+                ? 'bg-emerald-50 text-[#065F46] border border-[#047857] hover:bg-rose-50 hover:text-[#B91C1C] hover:border-rose-300'
+                : 'bg-[#047857] hover:bg-[#065F46] text-white active:scale-[0.98]'
             }`}
             title={
               isChosen
@@ -156,9 +152,9 @@ export const MealCard = ({
           >
             {isChosen ? (
               <>
-                <Check className="w-3.5 h-3.5 shrink-0" />
+                <Check className="w-4 h-4 shrink-0" />
                 <span>Chosen ({currentChoiceCount})</span>
-                <X className="w-3 h-3 opacity-60 shrink-0" />
+                <X className="w-3.5 h-3.5 shrink-0" />
               </>
             ) : (
               <span>I Chose This ({currentChoiceCount})</span>
@@ -171,7 +167,7 @@ export const MealCard = ({
               e.stopPropagation();
               onReport(meal);
             }}
-            className="px-3.5 py-2 rounded-lg bg-white border border-stone-200 text-stone-700 hover:text-rose-700 hover:bg-rose-50 hover:border-rose-200 transition text-xs font-medium whitespace-nowrap"
+            className="min-h-[44px] min-w-[44px] px-4 py-2 rounded-xl bg-white border border-stone-300 text-stone-800 hover:text-[#B91C1C] hover:bg-rose-50 hover:border-rose-300 transition text-sm font-semibold whitespace-nowrap"
             title="Report incorrect information"
           >
             Report

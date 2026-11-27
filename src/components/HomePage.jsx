@@ -16,28 +16,34 @@ export const HomePage = ({
   const [searchInput, setSearchInput] = useState('');
   const [featuredMeals, setFeaturedMeals] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [heroImgError, setHeroImgError] = useState(false);
 
-  useEffect(() => {
-    async function loadFeatured() {
-      try {
-        const res = await fetch('/api/meals?limit=6&sort=most_chosen');
-        if (res.ok) {
-          const data = await res.json();
-          const items = data.items || [];
-          setFeaturedMeals(items);
-          if (onSyncMealCounts) {
-            onSyncMealCounts(items);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to load featured meals:', err);
-      } finally {
-        setLoading(false);
+  const loadFeatured = async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await fetch('/api/meals?limit=50&sort=newest');
+      if (!res.ok) {
+        throw new Error('Could not load campus meal listings. Tap Retry to reload.');
       }
+      const data = await res.json();
+      const items = data.items || [];
+      setFeaturedMeals(items);
+      if (onSyncMealCounts) {
+        onSyncMealCounts(items);
+      }
+    } catch (err) {
+      setLoadError(err.message || 'Unable to load campus meals right now. Tap Retry to try again.');
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
     loadFeatured();
-  }, [onSyncMealCounts]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const quickDietary = [
     { label: 'Halal', query: 'Halal' },
@@ -49,7 +55,7 @@ export const HomePage = ({
   ];
 
   return (
-    <div className="space-y-12 pb-16">
+    <div className="space-y-12 pb-24 sm:pb-16">
       {/* Hero Section */}
       <section className="relative overflow-hidden pt-10 sm:pt-14 pb-12 sm:pb-16 bg-gradient-to-b from-[#E9F7F0] via-[#F4FBF7] to-[#F8F9F8] border-b border-stone-200/70">
         {!heroImgError && (
@@ -63,48 +69,55 @@ export const HomePage = ({
           />
         )}
 
-        {/* Balanced mint-ivory readability scrim over the food backdrop */}
+        {/* Readability scrim */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#E9F7F0]/70 via-[#F4FBF7]/65 to-[#F8F9F8]/88 backdrop-blur-[1px]"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#E9F7F0]/75 via-[#F4FBF7]/75 to-[#F8F9F8]/92 backdrop-blur-[1px]"
         />
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(244,251,247,0.88)_0%,rgba(244,251,247,0.52)_55%,rgba(233,247,240,0.22)_100%)]"
+          className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(244,251,247,0.92)_0%,rgba(244,251,247,0.6)_55%,rgba(233,247,240,0.28)_100%)]"
         />
 
         <div className="relative z-10 max-w-4xl mx-auto px-4 sm:px-6 text-center space-y-5">
-          <div className="inline-flex items-center px-4 py-1.5 rounded-full bg-[#D1FAE5]/95 text-[#065F46] text-xs font-semibold shadow-2xs border border-emerald-200/70">
-            Sorsogon State University • Bulan Campus
-          </div>
+          <p className="text-sm font-bold text-[#065F46] tracking-wide">
+            Sorsogon State University · Bulan Campus
+          </p>
 
           <h1 className="text-3xl sm:text-5xl font-extrabold text-stone-900 tracking-tight leading-[1.15] text-balance">
             Discover Affordable, Verified Meals Suited to Your Dietary Needs.
           </h1>
 
-          <p className="max-w-xl mx-auto text-sm sm:text-base text-stone-700 font-medium leading-relaxed">
+          <p className="max-w-xl mx-auto text-base text-stone-800 font-medium leading-relaxed">
             Never guess what is in your campus food again. Browse verified ingredients, allergens, and dietary classifications from stalls across Bulan Campus with prices starting at ₱25.
           </p>
 
-          {/* Prominent Search Bar */}
-          <div className="max-w-2xl mx-auto pt-2">
+          {/* Prominent Search Bar with Visible Label */}
+          <div className="max-w-2xl mx-auto pt-2 text-left">
+            <label
+              htmlFor="home-meal-search"
+              className="block text-sm font-bold text-stone-800 mb-2"
+            >
+              Search Campus Meals, Stalls, or Ingredients
+            </label>
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 onNavigateToBrowse(searchInput);
               }}
-              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-0 rounded-2xl bg-white/95 border border-stone-200 shadow-md shadow-emerald-950/5 focus-within:ring-2 focus-within:ring-emerald-500 p-1.5"
+              className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 rounded-2xl bg-white border border-stone-300 shadow-md shadow-emerald-950/5 focus-within:ring-2 focus-within:ring-[#047857] p-1.5"
             >
               <input
+                id="home-meal-search"
                 type="text"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
-                placeholder="Search meal name, stall, or ingredient (e.g. munggo, halal chicken, bihon)..."
-                className="w-full px-4 py-2.5 text-xs sm:text-sm text-stone-900 placeholder-stone-400 focus:outline-none bg-transparent"
+                placeholder="e.g., munggo, halal chicken, bihon..."
+                className="w-full min-h-[44px] px-4 py-2.5 text-base text-stone-900 placeholder-stone-500 focus:outline-none bg-transparent"
               />
               <button
                 type="submit"
-                className="px-5 py-2.5 rounded-xl bg-[#059669] hover:bg-[#047857] text-white font-semibold text-xs sm:text-sm transition shrink-0 whitespace-nowrap"
+                className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white font-bold text-sm sm:text-base transition shrink-0 whitespace-nowrap"
               >
                 Find Your Meal →
               </button>
@@ -113,15 +126,15 @@ export const HomePage = ({
 
           {/* Quick Dietary Access */}
           <div className="pt-2 flex flex-wrap items-center justify-center gap-2">
-            <span className="text-xs text-stone-700 font-semibold mr-1">
-              Quick Dietary Access:
+            <span className="text-sm text-stone-800 font-bold mr-1">
+              Quick Dietary Filters:
             </span>
             {quickDietary.map((d) => (
               <button
                 key={d.label}
                 type="button"
                 onClick={() => onNavigateToBrowse('', d.query)}
-                className="px-3.5 py-1 rounded-full bg-white/95 hover:bg-emerald-50 border border-stone-200 hover:border-emerald-300 text-xs font-medium text-stone-700 hover:text-emerald-800 transition shadow-2xs whitespace-nowrap"
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-white hover:bg-emerald-50 border border-stone-300 hover:border-[#047857] text-sm font-semibold text-stone-800 hover:text-[#065F46] transition shadow-2xs whitespace-nowrap"
               >
                 {d.label}
               </button>
@@ -134,21 +147,21 @@ export const HomePage = ({
       <section className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex flex-col sm:flex-row items-start sm:items-end justify-between gap-4 mb-6">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-emerald-700 mb-1">
-              VERIFIED CAMPUS LISTINGS
+            <p className="text-sm font-bold uppercase tracking-wider text-[#065F46] mb-1">
+              Verified Campus Listings
             </p>
             <h2 className="text-2xl sm:text-[28px] font-extrabold text-stone-900 tracking-tight">
-              Popular Verified Student Choices
+              Verified Campus Meals
             </h2>
-            <p className="text-xs sm:text-sm text-stone-500 mt-1">
-              Live records from SSU Bulan canteens, audited by student verifiers.
+            <p className="text-base text-stone-600 mt-1">
+              Live records from SSU Bulan canteens, including newly verified dishes.
             </p>
           </div>
 
           <button
             type="button"
             onClick={() => onNavigateToBrowse()}
-            className="inline-flex items-center px-4 py-2 rounded-xl bg-white hover:bg-stone-50 border border-stone-200 text-stone-800 text-xs font-semibold shadow-2xs transition whitespace-nowrap shrink-0"
+            className="min-h-[44px] inline-flex items-center px-5 py-2.5 rounded-xl bg-white hover:bg-stone-50 border border-stone-300 text-stone-900 text-sm font-bold shadow-2xs transition whitespace-nowrap shrink-0"
           >
             View All Directory Meals →
           </button>
@@ -163,11 +176,22 @@ export const HomePage = ({
                 className="bg-white rounded-2xl border border-stone-200 p-4 space-y-4 animate-pulse"
               >
                 <div className="aspect-[4/3] bg-stone-200 rounded-xl" />
-                <div className="h-4 bg-stone-200 rounded w-3/4" />
-                <div className="h-3 bg-stone-100 rounded w-full" />
-                <div className="h-8 bg-stone-200 rounded-xl" />
+                <div className="h-5 bg-stone-200 rounded w-3/4" />
+                <div className="h-4 bg-stone-100 rounded w-full" />
+                <div className="h-11 bg-stone-200 rounded-xl" />
               </div>
             ))}
+          </div>
+        ) : loadError ? (
+          <div className="p-6 bg-rose-50 rounded-2xl border border-rose-300 text-center space-y-3">
+            <p className="text-base font-semibold text-[#991B1B]">{loadError}</p>
+            <button
+              type="button"
+              onClick={loadFeatured}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#B91C1C] hover:bg-[#991B1B] text-white font-bold text-sm transition"
+            >
+              Retry Loading Meals
+            </button>
           </div>
         ) : featuredMeals.length > 0 ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -185,8 +209,17 @@ export const HomePage = ({
             ))}
           </div>
         ) : (
-          <div className="text-center py-12 bg-white rounded-2xl border border-stone-200">
-            <p className="text-sm text-stone-600">No verified meals available at the moment.</p>
+          <div className="text-center py-12 px-4 bg-white rounded-2xl border border-stone-200 space-y-4">
+            <p className="text-base font-semibold text-stone-700">
+              No verified campus meals are published yet. Browse the full directory or check back soon.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigateToBrowse()}
+              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white font-bold text-sm transition"
+            >
+              Open Meal Directory
+            </button>
           </div>
         )}
       </section>

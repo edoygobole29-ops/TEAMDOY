@@ -351,13 +351,13 @@ export default function App() {
                 <Lock className="w-8 h-8 text-emerald-400" />
               </div>
               <h2 className="text-2xl font-black text-stone-900">Verifier Authentication Required</h2>
-              <p className="text-sm text-stone-600 leading-relaxed">
-                The Administrator &amp; Verifier Portal is strictly restricted to the authorized system owner upon signing in.
+              <p className="text-base text-stone-700 leading-relaxed">
+                The Administrator &amp; Verifier Portal is strictly restricted to authorized system verifiers upon signing in.
               </p>
               <div className="pt-2">
                 <button
                   onClick={openAdminLoginModal}
-                  className="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm transition"
+                  className="min-h-[44px] px-6 py-2.5 rounded-xl bg-[#047857] hover:bg-[#065F46] text-white font-bold text-sm shadow-sm transition"
                 >
                   Sign In as Verifier
                 </button>
@@ -405,15 +405,15 @@ export default function App() {
       {/* Verifier Sign In Modal */}
       {showAdminLoginModal && (
         <div
-          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+          className="fixed inset-0 z-50 overflow-y-auto bg-stone-900/45 backdrop-blur-xs flex items-center justify-center p-4"
           onClick={() => setShowAdminLoginModal(false)}
         >
           <div
-            className="relative bg-white rounded-[24px] max-w-[440px] w-full shadow-[0_24px_48px_-12px_rgba(0,0,0,0.18)] border border-stone-100 p-7 sm:p-8 space-y-5 my-auto"
+            className="relative bg-white rounded-[28px] max-w-[440px] w-full shadow-[0_24px_48px_-12px_rgba(0,0,0,0.16)] border border-stone-200/80 p-7 sm:p-9 space-y-5 my-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4">
-              <h3 className="font-extrabold text-[21px] text-stone-900 tracking-tight leading-tight">
+              <h3 className="font-extrabold text-[22px] sm:text-2xl text-stone-900 tracking-tight leading-tight">
                 SSU Verifier Sign In
               </h3>
               <button
@@ -422,29 +422,36 @@ export default function App() {
                   setShowAdminLoginModal(false);
                   setShowLoginPassword(false);
                 }}
-                className="w-8 h-8 rounded-full border border-stone-200 text-stone-400 hover:text-stone-700 hover:bg-stone-50 flex items-center justify-center transition shrink-0"
+                className="min-w-[44px] min-h-[44px] rounded-full border border-stone-200 text-stone-500 hover:text-stone-900 hover:bg-stone-50 flex items-center justify-center transition shrink-0"
                 aria-label="Close sign in dialog"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <p className="text-[13.5px] text-stone-600 leading-relaxed">
+            <p className="text-base text-stone-600 leading-relaxed">
               Administrative functions and listing verifications are restricted to authorized SorsU Bulan Campus team members on the server allowlist.
             </p>
 
             {loginError && (
-              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-800">
+              <div
+                role="alert"
+                className="p-3.5 rounded-2xl bg-rose-50 border border-rose-300 text-sm font-medium text-[#991B1B]"
+              >
                 {loginError}
               </div>
             )}
 
-            <form onSubmit={handleAdminAuthSubmit} autoComplete="off" className="space-y-4">
+            <form onSubmit={handleAdminAuthSubmit} noValidate autoComplete="off" className="space-y-5">
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-stone-700 mb-2">
-                  Verifier Email Address
+                <label
+                  htmlFor="verifier-email-input"
+                  className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-2"
+                >
+                  VERIFIER EMAIL ADDRESS
                 </label>
                 <input
+                  id="verifier-email-input"
                   type="email"
                   name="verifier_email"
                   autoComplete="off"
@@ -453,17 +460,22 @@ export default function App() {
                     setLoginInputEmail(e.target.value);
                     setLoginError(null);
                   }}
-                  className="w-full h-11 px-3.5 rounded-xl border border-stone-300/90 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 font-medium bg-white"
+                  aria-label="Verifier Email Address"
+                  className="w-full min-h-[48px] px-4 rounded-2xl border border-stone-300 text-base text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#047857] font-medium bg-white"
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-[11px] font-bold uppercase tracking-[0.06em] text-stone-700 mb-2">
-                  Verifier Password
+                <label
+                  htmlFor="verifier-password-input"
+                  className="block text-xs font-bold uppercase tracking-wider text-stone-700 mb-2"
+                >
+                  VERIFIER PASSWORD
                 </label>
                 <div className="relative">
                   <input
+                    id="verifier-password-input"
                     type={showLoginPassword ? 'text' : 'password'}
                     name="verifier_password"
                     autoComplete="new-password"
@@ -472,29 +484,30 @@ export default function App() {
                       setLoginInputPassword(e.target.value);
                       setLoginError(null);
                     }}
-                    className="w-full h-11 pl-3.5 pr-11 rounded-xl border border-stone-300/90 text-sm text-stone-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-emerald-600 font-medium bg-white"
+                    aria-label="Verifier Password"
+                    className="w-full min-h-[48px] pl-4 pr-12 rounded-2xl border border-stone-300 text-base text-stone-900 focus:outline-none focus:ring-2 focus:ring-[#047857] font-medium bg-white"
                     required
                   />
                   <button
                     type="button"
                     onClick={() => setShowLoginPassword((prev) => !prev)}
-                    className="absolute inset-y-0 right-0 px-3.5 flex items-center text-stone-400 hover:text-stone-600 transition"
+                    className="absolute inset-y-0 right-1 min-w-[44px] min-h-[44px] flex items-center justify-center text-stone-500 hover:text-stone-900 transition"
                     aria-label={showLoginPassword ? 'Hide password' : 'Show password'}
                   >
                     {showLoginPassword ? (
-                      <EyeOff className="w-[18px] h-[18px]" />
+                      <EyeOff className="w-5 h-5" />
                     ) : (
-                      <Eye className="w-[18px] h-[18px]" />
+                      <Eye className="w-5 h-5" />
                     )}
                   </button>
                 </div>
               </div>
 
-              <div className="pt-2 flex flex-col items-center gap-2.5">
+              <div className="pt-2 flex flex-col items-center gap-3">
                 <button
                   type="submit"
                   disabled={loginLoading}
-                  className="px-7 py-2.5 rounded-xl bg-[#00895A] hover:bg-[#00734B] text-white font-bold text-sm shadow-xs transition disabled:opacity-50"
+                  className="min-h-[46px] px-9 py-2.5 rounded-full bg-[#047857] hover:bg-[#065F46] text-white font-bold text-base shadow-xs transition disabled:opacity-50"
                 >
                   {loginLoading ? 'Authenticating...' : 'Sign In'}
                 </button>
@@ -504,7 +517,7 @@ export default function App() {
                     setShowAdminLoginModal(false);
                     setShowLoginPassword(false);
                   }}
-                  className="px-6 py-2 rounded-xl border border-stone-300/90 bg-white text-sm font-semibold text-stone-700 hover:bg-stone-50 transition"
+                  className="min-h-[46px] px-9 py-2.5 rounded-full border border-stone-300 bg-white text-base font-bold text-stone-800 hover:bg-stone-50 transition"
                   disabled={loginLoading}
                 >
                   Cancel
