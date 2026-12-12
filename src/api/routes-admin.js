@@ -26,6 +26,8 @@ import {
   syncLocalToSupabaseWithTimeout,
   deleteMealFromSupabase,
   syncLocalToSupabase,
+  ensureFreshFromSupabaseIfStale,
+  saveMealPhotoToStores,
 } from '../db/supabase-sync.js';
 
 const router = Router();
@@ -432,6 +434,12 @@ router.post('/auth/logout', (req, res) => {
  * Protect all subsequent administrative routes with signed session & strict single-owner check
  */
 router.use(authMiddleware);
+router.use(async (req, _res, next) => {
+  if (req.method === 'GET') {
+    await ensureFreshFromSupabaseIfStale();
+  }
+  next();
+});
 
 /**
  * GET /api/admin/dashboard
@@ -848,6 +856,8 @@ router.post(
       }
 
       await fs.promises.writeFile(targetPath, buffer, { mode: 0o644 });
+      const mimeType = ext === 'jpg' ? 'image/jpeg' : `image/${ext}`;
+      await saveMealPhotoToStores(safeFileName, mimeType, buffer);
       const imageUrl = `/assets/uploads/${safeFileName}`;
 
       logAdminAction(admin.id, admin.email, 'UPLOAD_MEAL_PHOTO', 'MEDIA', safeFileName, {

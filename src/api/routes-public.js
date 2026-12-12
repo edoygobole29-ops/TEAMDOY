@@ -1,6 +1,10 @@
 import { Router } from 'express';
 import { db, getMealDetails } from '../db/database.js';
-import { triggerBackgroundSupabaseSync } from '../db/supabase-sync.js';
+import {
+  ensureFreshFromSupabaseIfStale,
+  deleteMealChoiceFromSupabase,
+  syncLocalToSupabaseWithTimeout,
+} from '../db/supabase-sync.js';
 
 const router = Router();
 
@@ -42,8 +46,9 @@ const SORT_SQL_MAP = Object.freeze({
  * GET /api/meals
  * Public directory listing - ENFORCES VERIFIED STATUS ONLY & PARAMETERIZED QUERIES
  */
-router.get('/meals', (req, res) => {
+router.get('/meals', async (req, res) => {
   try {
+    await ensureFreshFromSupabaseIfStale();
     const {
       search = '',
       dietary = '',
@@ -201,8 +206,9 @@ router.get('/meals', (req, res) => {
  * GET /api/meals/:id
  * Public meal details - STRICTLY ENFORCES VERIFIED STATUS
  */
-router.get('/meals/:id', (req, res) => {
+router.get('/meals/:id', async (req, res) => {
   try {
+    await ensureFreshFromSupabaseIfStale();
     const { id } = req.params;
     if (!isValidId(id)) {
       return res.status(400).json({ error: 'Invalid meal identifier format.' });
@@ -241,8 +247,9 @@ function extractStudentToken(req) {
  * GET /api/choices
  * Returns meal IDs currently chosen by a student browser token
  */
-router.get('/choices', (req, res) => {
+router.get('/choices', async (req, res) => {
   try {
+    await ensureFreshFromSupabaseIfStale();
     const token = extractStudentToken(req);
     if (!token) {
       return res.json({ chosenMealIds: [] });
@@ -270,7 +277,7 @@ router.get('/choices', (req, res) => {
  * POST /api/meals/:id/choices
  * Anonymous "I Chose This" event recording
  */
-router.post('/meals/:id/choices', (req, res) => {
+router.post('/meals/:id/choices', async (req, res) => {
   const ip = req.ip || 'anonymous';
   if (!checkRateLimit(ip, 30, 60000)) {
     return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
@@ -326,7 +333,7 @@ router.post('/meals/:id/choices', (req, res) => {
       .prepare(`SELECT COUNT(*) as count FROM meal_choices WHERE mealId = ?`)
       .get(id);
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.status(201).json({
       success: true,
       chosen: true,
@@ -343,7 +350,7 @@ router.post('/meals/:id/choices', (req, res) => {
  * DELETE /api/meals/:id/choices
  * Anonymous unchoose action for a previously chosen meal
  */
-router.delete('/meals/:id/choices', (req, res) => {
+router.delete('/meals/:id/choices', async (req, res) => {
   const ip = req.ip || 'anonymous';
   if (!checkRateLimit(ip, 30, 60000)) {
     return res.status(429).json({ error: 'Too many requests. Please try again shortly.' });
@@ -379,7 +386,8 @@ router.delete('/meals/:id/choices', (req, res) => {
       .get(id);
 
     if (result.changes > 0) {
-      triggerBackgroundSupabaseSync();
+      await deleteMealChoiceFromSupabase(id, safeDedupToken);
+      await syncLocalToSupabaseWithTimeout();
     }
 
     res.json({
@@ -398,7 +406,7 @@ router.delete('/meals/:id/choices', (req, res) => {
  * POST /api/meals/:id/reports
  * Student report for incorrect/unsafe meal info
  */
-router.post('/meals/:id/reports', (req, res) => {
+router.post('/meals/:id/reports', async (req, res) => {
   const ip = req.ip || 'anonymous';
   if (!checkRateLimit(ip, 10, 60000)) {
     return res.status(429).json({ error: 'Submission limit reached. Please wait a minute.' });
@@ -475,7 +483,7 @@ router.post('/meals/:id/reports', (req, res) => {
       now
     );
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.status(201).json({
       success: true,
       referenceCode,
@@ -519,8 +527,9 @@ router.get('/allergens', (_req, res) => {
 /**
  * GET /api/vendors
  */
-router.get('/vendors', (_req, res) => {
+router.get('/vendors', async (_req, res) => {
   try {
+    await ensureFreshFromSupabaseIfStale();
     const list = db
       .prepare(`SELECT * FROM vendors ORDER BY name ASC`)
       .all();

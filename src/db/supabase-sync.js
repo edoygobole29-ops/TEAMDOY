@@ -1,5 +1,21 @@
+import fs from 'fs';
+import path from 'path';
 import { supabaseAdmin, supabasePgPool, supabaseConfig } from './supabase.js';
 import { db } from './database.js';
+
+const UPLOADS_DIR = path.resolve(process.cwd(), '.data', 'uploads');
+const VALID_PHOTO_FILENAME = /^meal-[a-zA-Z0-9_-]+\.(jpg|jpeg|png|webp|gif)$/i;
+const EXT_TO_MIME = {
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+  gif: 'image/gif',
+};
+
+let lastRemoteRefreshAt = 0;
+let refreshInFlight = null;
+let photosTableEnsured = false;
 
 function assertNoError(result, context) {
   if (result?.error) {
@@ -880,6 +896,9 @@ export async function syncLocalToSupabase(options = {}) {
       syncPendingAgain = false;
       syncPendingPrune = false;
       lastResult = await runSingleSyncToSupabase(currentPrune);
+      if (lastResult?.success) {
+        lastRemoteRefreshAt = Date.now();
+      }
       currentPrune = syncPendingPrune;
     } while (syncPendingAgain);
     return lastResult;
@@ -1267,6 +1286,17 @@ export async function restoreFromSupabaseToLocal(options = {}) {
           .map((m) => m.id)
       );
 
+      if (preferRemote) {
+        const remoteChoiceIdSet = new Set(remote.choices.map((c) => c.id));
+        const localChoices = db.prepare(`SELECT id FROM meal_choices`).all();
+        const deleteLocalChoice = db.prepare(`DELETE FROM meal_choices WHERE id = ?`);
+        for (const c of localChoices) {
+          if (!remoteChoiceIdSet.has(c.id)) {
+            deleteLocalChoice.run(c.id);
+          }
+        }
+      }
+
       const insertChoice = db.prepare(
         `INSERT OR IGNORE INTO meal_choices (id, mealId, dedupToken, createdAt) VALUES (?, ?, ?, ?)`
       );
@@ -1344,8 +1374,19 @@ export async function restoreFromSupabaseToLocal(options = {}) {
           toIsoTimestamp(l.created_at)
         );
       }
+      if (preferRemote && remote.vendors.length > 0) {
+        const remoteVendorIdSet = new Set(remote.vendors.map((v) => v.id));
+        const localVendors = db.prepare(`SELECT id FROM vendors`).all();
+        const deleteLocalVendor = db.prepare(`DELETE FROM vendors WHERE id = ?`);
+        for (const v of localVendors) {
+          if (!remoteVendorIdSet.has(v.id)) {
+            deleteLocalVendor.run(v.id);
+          }
+        }
+      }
     })();
 
+    lastRemoteRefreshAt = Date.now();
     return {
       success: true,
       restoredMeals,
@@ -1359,6 +1400,234 @@ export async function restoreFromSupabaseToLocal(options = {}) {
       remoteMealCount: 0,
       error: err?.message || String(err),
     };
+  }
+}
+
+/**
+ * Deletes an unchosen meal choice from Supabase so unchoose actions persist across restarts/instances
+ */
+export async function deleteMealChoiceFromSupabase(mealId, dedupToken) {
+  if (!mealId || !dedupToken || (!supabaseAdmin && !supabasePgPool)) return;
+  try {
+    if (supabaseAdmin) {
+      await supabaseAdmin
+        .from('meal_choices')
+        .delete()
+        .eq('meal_id', mealId)
+        .eq('dedup_token', dedupToken);
+      return;
+    }
+    if (supabasePgPool) {
+      await supabasePgPool.query(
+        `DELETE FROM public.meal_choices WHERE meal_id = $1 AND dedup_token = $2`,
+        [mealId, dedupToken]
+      );
+    }
+  } catch (err) {
+    console.warn('Supabase choice delete warning:', err?.message || err);
+  }
+}
+
+async function ensureRemotePhotosTable() {
+  if (photosTableEnsured || !supabasePgPool) return;
+  try {
+    await Promise.race([
+      supabasePgPool.query(`
+        CREATE TABLE IF NOT EXISTS public.meal_photos (
+          filename TEXT PRIMARY KEY,
+          mime_type TEXT NOT NULL,
+          data_base64 TEXT NOT NULL,
+          created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+        )
+      `),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Timed out creating meal_photos table')), 3000)
+      ),
+    ]);
+    photosTableEnsured = true;
+  } catch (err) {
+    console.warn('Ensure meal_photos table warning:', err?.message || err);
+  }
+}
+
+/**
+ * Persists an uploaded meal photo into local SQLite and Supabase so uploaded
+ * meal images survive container restarts and work across both Render and AI Studio.
+ */
+export async function saveMealPhotoToStores(filename, mimeType, buffer) {
+  if (!VALID_PHOTO_FILENAME.test(filename) || !Buffer.isBuffer(buffer)) return;
+  const dataBase64 = buffer.toString('base64');
+  const createdAt = new Date().toISOString();
+
+  db.prepare(
+    `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
+     VALUES (?, ?, ?, ?)`
+  ).run(filename, mimeType, dataBase64, createdAt);
+
+  if (!supabasePgPool && !supabaseAdmin) return;
+  try {
+    await ensureRemotePhotosTable();
+    if (supabasePgPool) {
+      await Promise.race([
+        supabasePgPool.query(
+          `INSERT INTO public.meal_photos (filename, mime_type, data_base64, created_at)
+           VALUES ($1, $2, $3, $4)
+           ON CONFLICT (filename) DO UPDATE SET
+             mime_type = EXCLUDED.mime_type,
+             data_base64 = EXCLUDED.data_base64`,
+          [filename, mimeType, dataBase64, createdAt]
+        ),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Timed out saving meal photo to Postgres')), 4000)
+        ),
+      ]);
+      return;
+    }
+    if (supabaseAdmin) {
+      await supabaseAdmin.from('meal_photos').upsert(
+        {
+          filename,
+          mime_type: mimeType,
+          data_base64: dataBase64,
+          created_at: createdAt,
+        },
+        { onConflict: 'filename' }
+      );
+    }
+  } catch (err) {
+    console.warn('Save remote meal photo warning:', err?.message || err);
+  }
+}
+
+/**
+ * Retrieves an uploaded meal photo from disk cache, local SQLite, or Supabase,
+ * and caches it locally on disk for subsequent requests.
+ */
+export async function getMealPhotoBuffer(filename) {
+  if (!filename || !VALID_PHOTO_FILENAME.test(filename)) return null;
+  const ext = path.extname(filename).slice(1).toLowerCase();
+  const fallbackMime = EXT_TO_MIME[ext] || 'image/jpeg';
+
+  // 1. Check local SQLite meal_photos
+  const localRow = db
+    .prepare(`SELECT mimeType, dataBase64 FROM meal_photos WHERE filename = ?`)
+    .get(filename);
+  if (localRow?.dataBase64) {
+    const buf = Buffer.from(localRow.dataBase64, 'base64');
+    try {
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+      await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), buf, { mode: 0o644 });
+    } catch (_e) {
+      // Non-fatal cache write
+    }
+    return { buffer: buf, mimeType: localRow.mimeType || fallbackMime };
+  }
+
+  // 2. Fetch from Supabase public.meal_photos (with 3s timeout; never run DDL on GET)
+  if (!supabasePgPool && !supabaseAdmin) return null;
+  try {
+    let remotePhoto = null;
+    if (supabasePgPool) {
+      const result = await Promise.race([
+        supabasePgPool.query(
+          `SELECT mime_type, data_base64 FROM public.meal_photos WHERE filename = $1 LIMIT 1`,
+          [filename]
+        ),
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error('Timed out fetching remote meal photo')), 3000)
+        ),
+      ]);
+      remotePhoto = result.rows?.[0] || null;
+    } else if (supabaseAdmin) {
+      const { data, error } = await supabaseAdmin
+        .from('meal_photos')
+        .select('mime_type, data_base64')
+        .eq('filename', filename)
+        .limit(1)
+        .maybeSingle();
+      if (!error) remotePhoto = data;
+    }
+
+    if (remotePhoto?.data_base64) {
+      const mimeType = remotePhoto.mime_type || fallbackMime;
+      const buf = Buffer.from(remotePhoto.data_base64, 'base64');
+      db.prepare(
+        `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
+         VALUES (?, ?, ?, ?)`
+      ).run(filename, mimeType, remotePhoto.data_base64, new Date().toISOString());
+      try {
+        await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+        await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), buf, { mode: 0o644 });
+      } catch (_e) {
+        // Non-fatal cache write
+      }
+      return { buffer: buf, mimeType };
+    }
+  } catch (err) {
+    console.warn('Fetch remote meal photo warning:', err?.message || err);
+  }
+
+  return null;
+}
+
+/**
+ * Ensures any pre-existing files in .data/uploads/ are backed up to local SQLite and Supabase meal_photos
+ */
+export async function backfillLocalUploadFilesToPhotoStores() {
+  try {
+    if (!fs.existsSync(UPLOADS_DIR)) return;
+    const files = await fs.promises.readdir(UPLOADS_DIR);
+    for (const file of files) {
+      if (!VALID_PHOTO_FILENAME.test(file)) continue;
+      const existing = db
+        .prepare(`SELECT filename FROM meal_photos WHERE filename = ?`)
+        .get(file);
+      if (existing) continue;
+      const ext = path.extname(file).slice(1).toLowerCase();
+      const mimeType = EXT_TO_MIME[ext] || 'image/jpeg';
+      const buf = await fs.promises.readFile(path.join(UPLOADS_DIR, file));
+      await saveMealPhotoToStores(file, mimeType, buf);
+    }
+  } catch (err) {
+    console.warn('Backfill upload photos warning:', err?.message || err);
+  }
+}
+
+/**
+ * Pulls latest changes from Supabase when cached local state is older than `maxAgeMs`
+ * so edits/verifications/deletions made on another host (Render <-> AI Studio) appear automatically.
+ */
+export async function ensureFreshFromSupabaseIfStale(maxAgeMs = 5000, timeoutMs = 2500) {
+  if (!supabaseAdmin && !supabasePgPool) return;
+  if (syncInFlight) {
+    try {
+      await Promise.race([
+        syncInFlight,
+        new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+      ]);
+    } catch (_e) {
+      // Ignore
+    }
+    return;
+  }
+
+  if (Date.now() - lastRemoteRefreshAt <= maxAgeMs) {
+    return;
+  }
+
+  if (!refreshInFlight) {
+    refreshInFlight = restoreFromSupabaseToLocal({ preferRemote: true }).finally(() => {
+      refreshInFlight = null;
+    });
+  }
+
+  try {
+    await Promise.race([
+      refreshInFlight,
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch (_e) {
+    // Serve local SQLite gracefully if refresh times out
   }
 }
 

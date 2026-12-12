@@ -11,6 +11,8 @@ import { supabaseAdmin, supabasePgPool } from './src/db/supabase.js';
 import {
   restoreFromSupabaseToLocal,
   triggerBackgroundSupabaseSync,
+  backfillLocalUploadFilesToPhotoStores,
+  getMealPhotoBuffer,
 } from './src/db/supabase-sync.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -60,11 +62,12 @@ async function startServer() {
       seedDatabase(false);
       console.log('Database initialized and seed data verified.');
     }
+    backfillLocalUploadFilesToPhotoStores().catch(() => {});
   } catch (err) {
     console.error('Database startup error:', err);
   }
 
-  // Serve uploaded meal photos from .data/uploads
+  // Serve uploaded meal photos from .data/uploads (with Supabase/SQLite persistent fallback)
   const uploadsDir = path.resolve(process.cwd(), '.data', 'uploads');
   fs.mkdirSync(uploadsDir, { recursive: true });
   app.use(
@@ -78,6 +81,20 @@ async function startServer() {
       },
     })
   );
+  app.get('/assets/uploads/:filename', async (req, res) => {
+    try {
+      const photo = await getMealPhotoBuffer(req.params.filename);
+      if (!photo) {
+        return res.status(404).end();
+      }
+      res.setHeader('Content-Type', photo.mimeType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+      return res.send(photo.buffer);
+    } catch (_err) {
+      return res.status(404).end();
+    }
+  });
   app.use('/assets/uploads', (_req, res) => {
     res.status(404).end();
   });

@@ -136,6 +136,13 @@ CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
     created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS public.meal_photos (
+    filename TEXT PRIMARY KEY,
+    mime_type TEXT NOT NULL,
+    data_base64 TEXT NOT NULL,
+    created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
@@ -151,6 +158,7 @@ ALTER TABLE public.ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_ingredients ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_allergens ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.meal_dietary_restrictions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.meal_photos ENABLE ROW LEVEL SECURITY;
 
 -- 1. Public can only read VERIFIED meals
 DROP POLICY IF EXISTS "Public can view verified meals only" ON public.meals;

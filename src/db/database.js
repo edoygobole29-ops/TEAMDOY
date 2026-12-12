@@ -163,6 +163,13 @@ export function initializeDatabase() {
     );
 
     CREATE INDEX IF NOT EXISTS idx_audit_createdAt ON admin_audit_logs(createdAt DESC);
+
+    CREATE TABLE IF NOT EXISTS meal_photos (
+      filename TEXT PRIMARY KEY,
+      mimeType TEXT NOT NULL,
+      dataBase64 TEXT NOT NULL,
+      createdAt TEXT NOT NULL
+    );
   `);
 
   try {
