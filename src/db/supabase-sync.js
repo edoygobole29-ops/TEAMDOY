@@ -1786,7 +1786,7 @@ export async function backfillLocalUploadFilesToPhotoStores() {
  * Pulls latest changes from Supabase when cached local state is older than `maxAgeMs`
  * so edits/verifications/deletions made on another host (Render <-> AI Studio) appear automatically.
  */
-export async function ensureFreshFromSupabaseIfStale(maxAgeMs = 5000, timeoutMs = 2500) {
+export async function ensureFreshFromSupabaseIfStale(maxAgeMs = 1500, timeoutMs = 4000) {
   if (!supabaseAdmin && !supabasePgPool) return;
   if (syncInFlight) {
     try {

@@ -101,7 +101,12 @@ async function startServer() {
 
   app.use(express.json({ limit: '256kb' }));
 
-  // Mount API Endpoints
+  // Mount API Endpoints (never cache dynamic meal/admin JSON across refreshes)
+  app.use('/api', (_req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    next();
+  });
   app.use('/api', publicRoutes);
   app.use('/api/admin', adminRoutes);
   app.use('/api', (_req, res) => {
