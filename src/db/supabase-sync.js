@@ -1478,7 +1478,7 @@ export async function saveMealPhotoToStores(filename, mimeType, buffer) {
           [filename, mimeType, dataBase64, createdAt]
         ),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Timed out saving meal photo to Postgres')), 4000)
+          setTimeout(() => reject(new Error('Timed out saving meal photo to Postgres')), 10000)
         ),
       ]);
       return;
@@ -1534,7 +1534,7 @@ export async function getMealPhotoBuffer(filename) {
           [filename]
         ),
         new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Timed out fetching remote meal photo')), 3000)
+          setTimeout(() => reject(new Error('Timed out fetching remote meal photo')), 8000)
         ),
       ]);
       remotePhoto = result.rows?.[0] || null;

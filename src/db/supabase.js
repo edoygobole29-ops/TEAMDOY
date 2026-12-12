@@ -60,7 +60,7 @@ if (supabaseDbUrl) {
       connectionString: supabaseDbUrl,
       max: 10,
       connectionTimeoutMillis: 5000,
-      query_timeout: 6000,
+      query_timeout: 12000,
       idleTimeoutMillis: 30000,
       ssl: { rejectUnauthorized: false },
     });
