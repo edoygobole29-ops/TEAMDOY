@@ -62,6 +62,7 @@ export const AboutPage = () => {
             Reports generate a tracked reference code (RPT-2026-XXXX). Verified allergen or safety alerts transition the meal to FLAGGED, pulling it from the public directory immediately.
           </p>
         </section>
+
       </div>
     </div>
   );
