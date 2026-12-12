@@ -23,6 +23,7 @@ import { seedDatabase } from '../db/seed.js';
 import { supabaseAdmin, supabasePgPool } from '../db/supabase.js';
 import {
   triggerBackgroundSupabaseSync,
+  syncLocalToSupabaseWithTimeout,
   deleteMealFromSupabase,
   syncLocalToSupabase,
 } from '../db/supabase-sync.js';
@@ -532,7 +533,7 @@ router.get('/vendors', (_req, res) => {
 /**
  * POST /api/admin/vendors
  */
-router.post('/vendors', (req, res) => {
+router.post('/vendors', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { name, location, description, contactPhone } = req.body || {};
@@ -577,7 +578,7 @@ router.post('/vendors', (req, res) => {
     const created = db
       .prepare(`SELECT *, 0 as mealCount FROM vendors WHERE id = ?`)
       .get(id);
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.status(201).json(created);
   } catch (error) {
     console.error('Error creating vendor:', error);
@@ -588,7 +589,7 @@ router.post('/vendors', (req, res) => {
 /**
  * PATCH /api/admin/vendors/:id
  */
-router.patch('/vendors/:id', (req, res) => {
+router.patch('/vendors/:id', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -642,7 +643,7 @@ router.patch('/vendors/:id', (req, res) => {
          FROM vendors v WHERE v.id = ?`
       )
       .get(id);
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json(updated);
   } catch (error) {
     console.error('Error updating vendor:', error);
@@ -653,7 +654,7 @@ router.patch('/vendors/:id', (req, res) => {
 /**
  * DELETE /api/admin/vendors/:id
  */
-router.delete('/vendors/:id', (req, res) => {
+router.delete('/vendors/:id', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -682,7 +683,7 @@ router.delete('/vendors/:id', (req, res) => {
       location: existing.location,
     });
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message: `Campus stall "${existing.name}" deleted.`,
@@ -869,7 +870,7 @@ router.post(
 /**
  * POST /api/admin/meals
  */
-router.post('/meals', (req, res) => {
+router.post('/meals', async (req, res) => {
   try {
     const admin = req.adminUser;
     const {
@@ -991,7 +992,7 @@ router.post('/meals', (req, res) => {
     });
 
     const newMeal = getMealDetails(mealId);
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.status(201).json(newMeal);
   } catch (error) {
     console.error('Error creating meal:', error);
@@ -1002,7 +1003,7 @@ router.post('/meals', (req, res) => {
 /**
  * PATCH /api/admin/meals/:id
  */
-router.patch('/meals/:id', (req, res) => {
+router.patch('/meals/:id', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1152,7 +1153,7 @@ router.patch('/meals/:id', (req, res) => {
     });
 
     const updated = getMealDetails(id);
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json(updated);
   } catch (error) {
     console.error('Error updating meal:', error);
@@ -1163,7 +1164,7 @@ router.patch('/meals/:id', (req, res) => {
 /**
  * POST /api/admin/meals/:id/verify
  */
-router.post('/meals/:id/verify', (req, res) => {
+router.post('/meals/:id/verify', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1218,7 +1219,7 @@ router.post('/meals/:id/verify', (req, res) => {
       verificationNotes,
     });
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message: 'Meal listing successfully verified and published to the public directory.',
@@ -1233,7 +1234,7 @@ router.post('/meals/:id/verify', (req, res) => {
 /**
  * POST /api/admin/meals/:id/flag
  */
-router.post('/meals/:id/flag', (req, res) => {
+router.post('/meals/:id/flag', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1272,7 +1273,7 @@ router.post('/meals/:id/flag', (req, res) => {
       reason: cleanReason,
     });
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message:
@@ -1288,7 +1289,7 @@ router.post('/meals/:id/flag', (req, res) => {
 /**
  * POST /api/admin/meals/:id/archive
  */
-router.post('/meals/:id/archive', (req, res) => {
+router.post('/meals/:id/archive', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1319,7 +1320,7 @@ router.post('/meals/:id/archive', (req, res) => {
       toStatus: 'ARCHIVED',
     });
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message: 'Meal archived.',
@@ -1334,7 +1335,7 @@ router.post('/meals/:id/archive', (req, res) => {
 /**
  * POST /api/admin/meals/:id/reopen
  */
-router.post('/meals/:id/reopen', (req, res) => {
+router.post('/meals/:id/reopen', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1365,7 +1366,7 @@ router.post('/meals/:id/reopen', (req, res) => {
       toStatus: 'DRAFT',
     });
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message: 'Meal reopened for review as DRAFT.',
@@ -1380,7 +1381,7 @@ router.post('/meals/:id/reopen', (req, res) => {
 /**
  * DELETE /api/admin/meals/:id
  */
-router.delete('/meals/:id', (req, res) => {
+router.delete('/meals/:id', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1399,8 +1400,8 @@ router.delete('/meals/:id', (req, res) => {
       vendorId: meal.vendorId,
     });
 
-    deleteMealFromSupabase(id).catch(() => {});
-    triggerBackgroundSupabaseSync();
+    await deleteMealFromSupabase(id);
+    await syncLocalToSupabaseWithTimeout();
     res.json({
       success: true,
       message: `Meal "${meal.name}" deleted.`,
@@ -1456,7 +1457,7 @@ router.get('/reports', (req, res) => {
 /**
  * PATCH /api/admin/reports/:id
  */
-router.patch('/reports/:id', (req, res) => {
+router.patch('/reports/:id', async (req, res) => {
   try {
     const admin = req.adminUser;
     const { id } = req.params;
@@ -1538,7 +1539,7 @@ router.patch('/reports/:id', (req, res) => {
       )
       .get(id);
 
-    triggerBackgroundSupabaseSync();
+    await syncLocalToSupabaseWithTimeout();
     res.json(updated);
   } catch (error) {
     console.error('Error updating report:', error);

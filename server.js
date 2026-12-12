@@ -6,7 +6,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import publicRoutes from './src/api/routes-public.js';
 import adminRoutes from './src/api/routes-admin.js';
-import { seedDatabase } from './src/db/seed.js';
+import { ensureBaseReferenceData, seedDatabase } from './src/db/seed.js';
 import { supabaseAdmin, supabasePgPool } from './src/db/supabase.js';
 import {
   restoreFromSupabaseToLocal,
@@ -34,16 +34,31 @@ async function startServer() {
     next();
   });
 
-  // Initialize DB, Seed Data, and Restore from Supabase before syncing
+  // Initialize base schema/reference data, restore authoritative Supabase state FIRST,
+  // and only seed sample meals if neither Supabase nor local SQLite has meals yet.
   try {
-    seedDatabase(false);
-    console.log('Database initialized and seed data verified.');
+    ensureBaseReferenceData();
+
     if (supabaseAdmin || supabasePgPool) {
-      const restored = await restoreFromSupabaseToLocal();
-      if (restored?.restoredMeals > 0) {
-        console.log(`Restored ${restored.restoredMeals} meal(s) from Supabase into local database.`);
+      const restored = await restoreFromSupabaseToLocal({
+        preferRemote: true,
+      });
+
+      if (restored?.success && restored.remoteMealCount > 0) {
+        console.log(
+          `Restored from Supabase (${restored.remoteMealCount} remote meal(s), ${restored.restoredMeals} newly added locally).`
+        );
+      } else if (restored?.success && restored.remoteMealCount === 0) {
+        seedDatabase(false);
+        console.log('Database initialized and baseline seed data created.');
+        triggerBackgroundSupabaseSync();
+      } else {
+        seedDatabase(false);
+        console.warn('Supabase unavailable at startup; initialized local database without overwriting remote.');
       }
-      triggerBackgroundSupabaseSync();
+    } else {
+      seedDatabase(false);
+      console.log('Database initialized and seed data verified.');
     }
   } catch (err) {
     console.error('Database startup error:', err);

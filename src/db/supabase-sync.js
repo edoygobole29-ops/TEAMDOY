@@ -79,7 +79,42 @@ export async function checkSupabaseStatus() {
   };
 }
 
+function toIsoTimestamp(value, fallback = new Date().toISOString()) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? fallback : value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? value : new Date(ms).toISOString();
+  }
+  return fallback;
+}
+
+function toNullableIsoTimestamp(value) {
+  if (value === null || value === undefined || value === '') return null;
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  if (typeof value === 'string' && value.trim()) {
+    const ms = Date.parse(value);
+    return Number.isNaN(ms) ? value : new Date(ms).toISOString();
+  }
+  return null;
+}
+
+function toEpochMs(value) {
+  if (!value) return 0;
+  if (value instanceof Date) {
+    const ms = value.getTime();
+    return Number.isNaN(ms) ? 0 : ms;
+  }
+  const ms = Date.parse(String(value));
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 let syncInFlight = null;
+let syncPendingAgain = false;
+let syncPendingPrune = false;
 
 async function syncViaPgPool(pruneRemote = false) {
   const client = await supabasePgPool.connect();
@@ -396,22 +431,16 @@ async function syncViaPgPool(pruneRemote = false) {
 /**
  * Full mirror from local SQLite database to Supabase
  */
-export async function syncLocalToSupabase(options = {}) {
-  const { pruneRemote = false } = options;
-  if (syncInFlight) {
-    return syncInFlight;
+async function runSingleSyncToSupabase(pruneRemote = false) {
+  const status = await checkSupabaseStatus();
+  if (!status.connected || !status.hasTables) {
+    return {
+      success: false,
+      message: status.message,
+    };
   }
 
-  syncInFlight = (async () => {
-    const status = await checkSupabaseStatus();
-    if (!status.connected || !status.hasTables) {
-      return {
-        success: false,
-        message: status.message,
-      };
-    }
-
-    try {
+  try {
       if (!supabaseAdmin && supabasePgPool) {
         return await syncViaPgPool(pruneRemote);
       }
@@ -828,12 +857,39 @@ export async function syncLocalToSupabase(options = {}) {
         error: err.message,
         message: `Failed to sync records with Supabase: ${err.message}`,
       };
-    } finally {
-      syncInFlight = null;
     }
+}
+
+/**
+ * Full mirror from local SQLite database to Supabase.
+ * Queues one follow-up pass if called while a sync is already in flight so
+ * rapid sequential admin mutations are never dropped.
+ */
+export async function syncLocalToSupabase(options = {}) {
+  const { pruneRemote = false } = options;
+  if (syncInFlight) {
+    syncPendingAgain = true;
+    syncPendingPrune = syncPendingPrune || pruneRemote;
+    return syncInFlight;
+  }
+
+  syncInFlight = (async () => {
+    let currentPrune = pruneRemote;
+    let lastResult = null;
+    do {
+      syncPendingAgain = false;
+      syncPendingPrune = false;
+      lastResult = await runSingleSyncToSupabase(currentPrune);
+      currentPrune = syncPendingPrune;
+    } while (syncPendingAgain);
+    return lastResult;
   })();
 
-  return syncInFlight;
+  try {
+    return await syncInFlight;
+  } finally {
+    syncInFlight = null;
+  }
 }
 
 /**
@@ -861,10 +917,11 @@ export async function deleteMealFromSupabase(mealId) {
  * Restores meals, vendors, choices, reports, and audit logs from Supabase into local SQLite
  * on startup so container restarts never lose user-created menus or overwrite Supabase.
  */
-export async function restoreFromSupabaseToLocal() {
+export async function restoreFromSupabaseToLocal(options = {}) {
+  const { preferRemote = false } = options;
   const status = await checkSupabaseStatus();
   if (!status.connected || !status.hasTables) {
-    return { success: false, restoredMeals: 0, message: status.message };
+    return { success: false, restoredMeals: 0, remoteMealCount: 0, message: status.message };
   }
 
   try {
@@ -953,7 +1010,11 @@ export async function restoreFromSupabaseToLocal() {
     }
 
     if (!remote || remote.meals.length === 0) {
-      return { success: true, restoredMeals: 0 };
+      return {
+        success: true,
+        restoredMeals: 0,
+        remoteMealCount: remote?.meals?.length || 0,
+      };
     }
 
     const primaryAdmin = db.prepare(`SELECT id FROM admins LIMIT 1`).get();
@@ -971,6 +1032,12 @@ export async function restoreFromSupabaseToLocal() {
 
     db.transaction(() => {
       // 1. Vendors
+      const localVendorUpdatedMap = new Map(
+        db
+          .prepare(`SELECT id, updatedAt FROM vendors`)
+          .all()
+          .map((v) => [v.id, v.updatedAt])
+      );
       const upsertVendor = db.prepare(`
         INSERT INTO vendors (id, name, location, description, contactPhone, createdAt, updatedAt)
         VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -980,20 +1047,26 @@ export async function restoreFromSupabaseToLocal() {
           description = excluded.description,
           contactPhone = excluded.contactPhone,
           updatedAt = excluded.updatedAt
-        WHERE excluded.updatedAt >= vendors.updatedAt
       `);
       for (const v of remote.vendors) {
-        const createdAt = v.created_at || new Date().toISOString();
-        const updatedAt = v.updated_at || createdAt;
-        upsertVendor.run(
-          v.id,
-          v.name,
-          v.location,
-          v.description || null,
-          v.contact_phone || null,
-          createdAt,
-          updatedAt
-        );
+        const createdAt = toIsoTimestamp(v.created_at);
+        const updatedAt = toIsoTimestamp(v.updated_at, createdAt);
+        const localVendorUpdatedAt = localVendorUpdatedMap.get(v.id);
+        if (
+          preferRemote ||
+          !localVendorUpdatedAt ||
+          toEpochMs(updatedAt) >= toEpochMs(localVendorUpdatedAt)
+        ) {
+          upsertVendor.run(
+            v.id,
+            v.name,
+            v.location,
+            v.description || null,
+            v.contact_phone || null,
+            createdAt,
+            updatedAt
+          );
+        }
       }
 
       // 2. Reference tables mapped by lowercase name
@@ -1089,11 +1162,17 @@ export async function restoreFromSupabaseToLocal() {
 
       for (const m of remote.meals) {
         if (!localVendorIds.has(m.vendor_id)) continue;
-        const createdAt = m.created_at || new Date().toISOString();
-        const updatedAt = m.updated_at || createdAt;
+        const createdAt = toIsoTimestamp(m.created_at);
+        const updatedAt = toIsoTimestamp(m.updated_at, createdAt);
+        const verifiedAt = toNullableIsoTimestamp(m.verified_at);
+        const archivedAt = toNullableIsoTimestamp(m.archived_at);
         const localUpdatedAt = localMealUpdatedMap.get(m.id);
 
-        if (!localUpdatedAt || updatedAt >= localUpdatedAt) {
+        if (
+          preferRemote ||
+          !localUpdatedAt ||
+          toEpochMs(updatedAt) >= toEpochMs(localUpdatedAt)
+        ) {
           upsertMeal.run(
             m.id,
             m.vendor_id,
@@ -1104,16 +1183,26 @@ export async function restoreFromSupabaseToLocal() {
             m.status || 'DRAFT',
             m.verification_notes || null,
             m.verified_by_admin_id ? resolveLocalAdminId(m.verified_by_admin_id) : null,
-            m.verified_at || null,
+            verifiedAt,
             m.safety_notes || null,
             m.is_sample_seed ?? 0,
             createdAt,
             updatedAt,
-            m.archived_at || null
+            archivedAt
           );
           restoredOrUpdatedMealIds.add(m.id);
           if (!localUpdatedAt) {
             restoredMeals += 1;
+          }
+        }
+      }
+
+      if (preferRemote) {
+        const remoteMealIdSet = new Set(remote.meals.map((m) => m.id));
+        const deleteLocalMeal = db.prepare(`DELETE FROM meals WHERE id = ?`);
+        for (const [localId] of localMealUpdatedMap) {
+          if (!remoteMealIdSet.has(localId)) {
+            deleteLocalMeal.run(localId);
           }
         }
       }
@@ -1183,30 +1272,55 @@ export async function restoreFromSupabaseToLocal() {
       );
       for (const c of remote.choices) {
         if (!currentMealIds.has(c.meal_id)) continue;
-        insertChoice.run(c.id, c.meal_id, c.dedup_token || null, c.created_at || new Date().toISOString());
+        insertChoice.run(
+          c.id,
+          c.meal_id,
+          c.dedup_token || null,
+          toIsoTimestamp(c.created_at)
+        );
       }
 
-      const insertReport = db.prepare(`
-        INSERT OR IGNORE INTO meal_reports (
+      const upsertReport = db.prepare(`
+        INSERT INTO meal_reports (
           id, referenceCode, mealId, category, description, optionalContact,
           status, adminNotes, resolvedByAdminId, resolvedAt, submittedAt
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(id) DO UPDATE SET
+          status = excluded.status,
+          adminNotes = excluded.adminNotes,
+          resolvedByAdminId = excluded.resolvedByAdminId,
+          resolvedAt = excluded.resolvedAt
       `);
+      const localReportMap = new Map(
+        db
+          .prepare(`SELECT id, status, resolvedAt FROM meal_reports`)
+          .all()
+          .map((r) => [r.id, r])
+      );
       for (const r of remote.reports) {
         if (!currentMealIds.has(r.meal_id)) continue;
-        insertReport.run(
-          r.id,
-          r.reference_code,
-          r.meal_id,
-          r.category,
-          r.description,
-          r.optional_contact || null,
-          r.status || 'PENDING',
-          r.admin_notes || null,
-          r.resolved_by_admin_id ? resolveLocalAdminId(r.resolved_by_admin_id) : null,
-          r.resolved_at || null,
-          r.submitted_at || new Date().toISOString()
-        );
+        const resolvedAt = toNullableIsoTimestamp(r.resolved_at);
+        const submittedAt = toIsoTimestamp(r.submitted_at);
+        const localRep = localReportMap.get(r.id);
+        if (
+          preferRemote ||
+          !localRep ||
+          toEpochMs(resolvedAt) >= toEpochMs(localRep.resolvedAt)
+        ) {
+          upsertReport.run(
+            r.id,
+            r.reference_code,
+            r.meal_id,
+            r.category,
+            r.description,
+            r.optional_contact || null,
+            r.status || 'PENDING',
+            r.admin_notes || null,
+            r.resolved_by_admin_id ? resolveLocalAdminId(r.resolved_by_admin_id) : null,
+            resolvedAt,
+            submittedAt
+          );
+        }
       }
 
       const insertAudit = db.prepare(`
@@ -1227,7 +1341,7 @@ export async function restoreFromSupabaseToLocal() {
           l.entity_type,
           l.entity_id,
           detailsStr,
-          l.created_at || new Date().toISOString()
+          toIsoTimestamp(l.created_at)
         );
       }
     })();
@@ -1235,12 +1349,14 @@ export async function restoreFromSupabaseToLocal() {
     return {
       success: true,
       restoredMeals,
+      remoteMealCount: remote.meals.length,
     };
   } catch (err) {
     console.warn('Supabase restore warning:', err?.message || err);
     return {
       success: false,
       restoredMeals: 0,
+      remoteMealCount: 0,
       error: err?.message || String(err),
     };
   }
@@ -1253,4 +1369,20 @@ export function triggerBackgroundSupabaseSync() {
   syncLocalToSupabase().catch((err) => {
     console.warn('Background Supabase sync warning:', err?.message || err);
   });
+}
+
+/**
+ * Awaits Supabase synchronization for up to `timeoutMs` so critical admin
+ * mutations are persisted remotely before responding, without blocking forever
+ * if the network is slow.
+ */
+export async function syncLocalToSupabaseWithTimeout(timeoutMs = 2500) {
+  try {
+    await Promise.race([
+      syncLocalToSupabase(),
+      new Promise((resolve) => setTimeout(resolve, timeoutMs)),
+    ]);
+  } catch (err) {
+    console.warn('Supabase sync warning:', err?.message || err);
+  }
 }

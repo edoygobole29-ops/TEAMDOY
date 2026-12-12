@@ -1,4 +1,63 @@
-import { db, initializeDatabase, logAdminAction } from './database.js';
+import { db, initializeDatabase } from './database.js';
+
+const SEED_TIMESTAMP = '2026-10-26T00:00:00.000Z';
+
+/**
+ * Ensures database schema, authorized owner admin row, and static dietary/allergen
+ * reference tables exist without inserting sample meals, vendors, or audit logs.
+ */
+export function ensureBaseReferenceData() {
+  initializeDatabase();
+
+  const ownerEmail = (process.env.ADMIN_ALLOWED_EMAIL || 'adminverifier@sorsu.com')
+    .trim()
+    .toLowerCase();
+
+  const existingOwner = db
+    .prepare(`SELECT id FROM admins WHERE LOWER(email) = ?`)
+    .get(ownerEmail);
+
+  if (!existingOwner) {
+    db.prepare(
+      `INSERT OR IGNORE INTO admins (id, email, displayName, passwordHash, role, createdAt, updatedAt)
+       VALUES (?, ?, ?, NULL, 'admin', ?, ?)`
+    ).run('admin-user-edoy', ownerEmail, 'Authorized Verifier', SEED_TIMESTAMP, SEED_TIMESTAMP);
+  }
+
+  const insertDietary = db.prepare(`
+    INSERT OR IGNORE INTO dietary_restrictions (id, name, description)
+    VALUES (?, ?, ?)
+  `);
+  const dietaryList = [
+    { id: 'diet-vegan', name: 'Vegan', description: 'Contains zero animal products, meat, dairy, eggs, or animal byproducts.' },
+    { id: 'diet-vegetarian', name: 'Vegetarian', description: 'Meat-free dishes that may include dairy or eggs.' },
+    { id: 'diet-gluten-free', name: 'Gluten-Free', description: 'Formulated without wheat, barley, rye, or common soy sauce containing wheat.' },
+    { id: 'diet-lactose-free', name: 'Lactose-Free', description: 'Free of milk, cheese, butter, and mammalian dairy products.' },
+    { id: 'diet-halal', name: 'Halal', description: 'Prepared in accordance with Islamic dietary laws, strictly no pork or alcohol cross-contamination.' },
+    { id: 'diet-nut-free', name: 'Nut-Free', description: 'Free from peanuts, tree nuts, and peanut oils.' },
+  ];
+  for (const d of dietaryList) {
+    insertDietary.run(d.id, d.name, d.description);
+  }
+
+  const insertAllergen = db.prepare(`
+    INSERT OR IGNORE INTO allergens (id, name, description)
+    VALUES (?, ?, ?)
+  `);
+  const allergenList = [
+    { id: 'alg-peanuts', name: 'Peanuts', description: 'Peanut ingredients or peanut cooking oils' },
+    { id: 'alg-tree-nuts', name: 'Tree Nuts', description: 'Cashews, pili nuts, almonds, walnuts' },
+    { id: 'alg-dairy', name: 'Dairy / Milk', description: 'Cow milk, butter, condensed milk, cheese' },
+    { id: 'alg-eggs', name: 'Eggs', description: 'Chicken or duck egg products' },
+    { id: 'alg-wheat', name: 'Wheat / Gluten', description: 'Wheat flour, traditional soy sauce, noodles' },
+    { id: 'alg-soy', name: 'Soy', description: 'Soybeans, tofu, tokwa, soy sauce' },
+    { id: 'alg-fish', name: 'Fish', description: 'Fresh fish, patis (fish sauce), bagoong isda' },
+    { id: 'alg-shellfish', name: 'Shellfish', description: 'Shrimp, crab, alamang (shrimp paste)' },
+  ];
+  for (const a of allergenList) {
+    insertAllergen.run(a.id, a.name, a.description);
+  }
+}
 
 export function seedDatabase(force = false) {
   initializeDatabase();
@@ -16,6 +75,8 @@ export function seedDatabase(force = false) {
 
   const mealCount = db.prepare(`SELECT COUNT(*) as count FROM meals`).get().count;
   if (mealCount > 0 && !force) {
+    ensureBaseReferenceData();
+
     const updatePhoto = db.prepare(`
       UPDATE meals
       SET imageUrl = ?
@@ -123,7 +184,7 @@ export function seedDatabase(force = false) {
     `);
   }
 
-  const now = new Date().toISOString();
+  const now = SEED_TIMESTAMP;
 
   // 1. Seed Authorized System Owner (no hardcoded plaintext password)
   const insertAdmin = db.prepare(`
@@ -523,22 +584,31 @@ export function seedDatabase(force = false) {
     '2026-10-27T09:15:00Z'
   );
 
-  // 7. Seed Admin Audit Logs
-  logAdminAction(
+  // 7. Seed Admin Audit Logs with fixed deterministic IDs & timestamps
+  const insertSeedAudit = db.prepare(`
+    INSERT OR IGNORE INTO admin_audit_logs (id, adminId, adminEmail, action, entityType, entityId, changeDetails, createdAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  insertSeedAudit.run(
+    'audit-seed-verify-meal-1',
     admin1Id,
     ownerEmail,
     'VERIFY_MEAL',
     'MEAL',
     'meal-1',
-    { status: 'VERIFIED', notes: 'Completed in-person recipe audit with Aling Nena' }
+    JSON.stringify({ status: 'VERIFIED', notes: 'Completed in-person recipe audit with Aling Nena' }),
+    SEED_TIMESTAMP
   );
 
-  logAdminAction(
+  insertSeedAudit.run(
+    'audit-seed-flag-meal-flagged-1',
     admin1Id,
     ownerEmail,
     'FLAG_MEAL',
     'MEAL',
     'meal-flagged-1',
-    { status: 'FLAGGED', reason: 'Student report RPT-2026-0012 regarding undeclared toppings' }
+    JSON.stringify({ status: 'FLAGGED', reason: 'Student report RPT-2026-0012 regarding undeclared toppings' }),
+    SEED_TIMESTAMP
   );
 }
