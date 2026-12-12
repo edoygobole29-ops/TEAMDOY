@@ -28,6 +28,7 @@ import {
   syncLocalToSupabase,
   ensureFreshFromSupabaseIfStale,
   saveMealPhotoToStores,
+  ensurePhotoSyncedToRemote,
 } from '../db/supabase-sync.js';
 
 const router = Router();
@@ -828,7 +829,7 @@ router.get('/meals/:id', (req, res) => {
 router.post(
   '/uploads/meal-photo',
   express.raw({
-    type: ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/octet-stream'],
+    type: ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'application/octet-stream'],
     limit: '5mb',
   }),
   async (req, res) => {
@@ -1002,6 +1003,7 @@ router.post('/meals', async (req, res) => {
     });
 
     const newMeal = getMealDetails(mealId);
+    await ensurePhotoSyncedToRemote(safeImageUrl);
     await syncLocalToSupabaseWithTimeout();
     res.status(201).json(newMeal);
   } catch (error) {
@@ -1163,6 +1165,7 @@ router.patch('/meals/:id', async (req, res) => {
     });
 
     const updated = getMealDetails(id);
+    await ensurePhotoSyncedToRemote(nextImageUrl);
     await syncLocalToSupabaseWithTimeout();
     res.json(updated);
   } catch (error) {

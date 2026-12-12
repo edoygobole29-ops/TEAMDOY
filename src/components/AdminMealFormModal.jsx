@@ -42,7 +42,7 @@ export const AdminMealFormModal = ({
   const [verificationNotes, setVerificationNotes] = useState(
     meal?.verificationNotes || ''
   );
-  const [showOptionalMedia, setShowOptionalMedia] = useState(false);
+  const [showOptionalMedia, setShowOptionalMedia] = useState(Boolean(meal?.imageUrl));
 
   // Ingredients tagger
   const [ingredients, setIngredients] = useState(
@@ -79,6 +79,10 @@ export const AdminMealFormModal = ({
       setVendorId(vendors[0].id);
     }
   }, [vendors, vendorId]);
+
+  useEffect(() => {
+    setPreviewError(false);
+  }, [imageUrl]);
 
   const prepareImageForUpload = async (file) => {
     if (file.type === 'image/gif' || file.size <= 900 * 1024) {
@@ -127,8 +131,9 @@ export const AdminMealFormModal = ({
     if (!file) return;
     setError(null);
 
-    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
-    if (!allowedTypes.has(file.type)) {
+    const allowedTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif']);
+    const hasValidExt = /\.(jpe?g|png|webp|gif)$/i.test(file.name || '');
+    if ((file.type && !allowedTypes.has(file.type.toLowerCase())) || (!file.type && !hasValidExt)) {
       setError('Please select a JPG, PNG, WebP, or GIF image file.');
       return;
     }
@@ -614,7 +619,11 @@ export const AdminMealFormModal = ({
               onClick={() => setShowOptionalMedia((v) => !v)}
               className="text-xs font-semibold text-emerald-700 hover:text-emerald-900 underline"
             >
-              {showOptionalMedia ? 'Hide meal description & photo' : 'Edit meal description & photo (optional)'}
+              {showOptionalMedia
+                ? 'Hide meal description & photo'
+                : isEdit
+                ? 'Edit meal description & photo (optional)'
+                : 'Add meal description & photo (optional)'}
             </button>
             {showOptionalMedia && (
               <div className="mt-2.5 space-y-3 p-3.5 rounded-xl bg-stone-50 border border-stone-200">

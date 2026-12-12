@@ -64,6 +64,9 @@ if (supabaseDbUrl) {
       idleTimeoutMillis: 30000,
       ssl: { rejectUnauthorized: false },
     });
+    supabasePgPool.on('error', (err) => {
+      console.warn('Supabase PG pool error:', err?.message || err);
+    });
   } catch (err) {
     console.error('Failed to initialize Supabase PG pool:', err);
   }

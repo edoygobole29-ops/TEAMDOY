@@ -1428,10 +1428,59 @@ export async function deleteMealChoiceFromSupabase(mealId, dedupToken) {
   }
 }
 
-async function ensureRemotePhotosTable() {
-  if (photosTableEnsured || !supabasePgPool) return;
+function withTimeout(promise, ms, label) {
+  const p = Promise.resolve(promise);
+  // Prevent late rejection from becoming an unhandledRejection if timeout wins the race
+  p.catch(() => {});
+  return Promise.race([
+    p,
+    new Promise((_, reject) =>
+      setTimeout(() => reject(new Error(`Timed out: ${label}`)), ms)
+    ),
+  ]);
+}
+
+const PHOTO_BUCKET = 'meal-photos';
+let photoBucketEnsured = false;
+
+async function ensureSupabasePhotoBucket() {
+  if (photoBucketEnsured || !supabaseAdmin) return photoBucketEnsured;
   try {
-    await Promise.race([
+    const { data: buckets, error } = await withTimeout(
+      supabaseAdmin.storage.listBuckets(),
+      4000,
+      'listing storage buckets'
+    );
+    if (!error && Array.isArray(buckets)) {
+      const exists = buckets.some((b) => b.name === PHOTO_BUCKET || b.id === PHOTO_BUCKET);
+      if (!exists) {
+        const { error: createErr } = await withTimeout(
+          supabaseAdmin.storage.createBucket(PHOTO_BUCKET, {
+            public: true,
+            fileSizeLimit: 6 * 1024 * 1024,
+            allowedMimeTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+          }),
+          4000,
+          'creating meal-photos bucket'
+        );
+        if (createErr && !String(createErr.message || '').toLowerCase().includes('already exists')) {
+          console.warn('Supabase storage createBucket warning:', createErr.message);
+          return false;
+        }
+      }
+      photoBucketEnsured = true;
+      return true;
+    }
+  } catch (err) {
+    console.warn('Supabase storage bucket check warning:', err?.message || err);
+  }
+  return false;
+}
+
+export async function ensureRemotePhotosTable() {
+  if (photosTableEnsured || !supabasePgPool || supabaseAdmin) return false;
+  try {
+    await withTimeout(
       supabasePgPool.query(`
         CREATE TABLE IF NOT EXISTS public.meal_photos (
           filename TEXT PRIMARY KEY,
@@ -1440,35 +1489,77 @@ async function ensureRemotePhotosTable() {
           created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
         )
       `),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Timed out creating meal_photos table')), 3000)
-      ),
-    ]);
+      3000,
+      'creating meal_photos table'
+    );
     photosTableEnsured = true;
+    return true;
   } catch (err) {
     console.warn('Ensure meal_photos table warning:', err?.message || err);
+    return false;
   }
 }
 
-/**
- * Persists an uploaded meal photo into local SQLite and Supabase so uploaded
- * meal images survive container restarts and work across both Render and AI Studio.
- */
-export async function saveMealPhotoToStores(filename, mimeType, buffer) {
-  if (!VALID_PHOTO_FILENAME.test(filename) || !Buffer.isBuffer(buffer)) return;
-  const dataBase64 = buffer.toString('base64');
-  const createdAt = new Date().toISOString();
+async function upsertPhotoToRemote(filename, mimeType, dataBase64, createdAt, rawBuffer = null) {
+  if (!supabaseAdmin && !supabasePgPool) return false;
 
-  db.prepare(
-    `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
-     VALUES (?, ?, ?, ?)`
-  ).run(filename, mimeType, dataBase64, createdAt);
+  if (supabaseAdmin) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let saved = false;
+      try {
+        const bucketReady = await ensureSupabasePhotoBucket();
+        if (bucketReady) {
+          const buf = rawBuffer || Buffer.from(dataBase64, 'base64');
+          const { error: uploadErr } = await withTimeout(
+            supabaseAdmin.storage.from(PHOTO_BUCKET).upload(filename, buf, {
+              contentType: mimeType || 'image/jpeg',
+              upsert: true,
+            }),
+            10000,
+            'uploading meal photo to Supabase Storage'
+          );
+          if (!uploadErr) {
+            saved = true;
+          } else {
+            photoBucketEnsured = false;
+            console.warn('Supabase storage upload warning:', uploadErr.message);
+          }
+        }
+      } catch (err) {
+        photoBucketEnsured = false;
+        console.warn('Supabase storage upload warning:', err?.message || err);
+      }
 
-  if (!supabasePgPool && !supabaseAdmin) return;
-  try {
-    await ensureRemotePhotosTable();
-    if (supabasePgPool) {
-      await Promise.race([
+      try {
+        const { error } = await withTimeout(
+          supabaseAdmin.from('meal_photos').upsert(
+            {
+              filename,
+              mime_type: mimeType,
+              data_base64: dataBase64,
+              created_at: createdAt,
+            },
+            { onConflict: 'filename' }
+          ),
+          6000,
+          'saving meal photo via Supabase API'
+        );
+        if (!error) {
+          saved = true;
+        }
+      } catch (_err) {
+        // Optional mirror table if created in Supabase
+      }
+
+      if (saved) return true;
+    }
+    return false;
+  }
+
+  if (supabasePgPool) {
+    try {
+      await ensureRemotePhotosTable();
+      await withTimeout(
         supabasePgPool.query(
           `INSERT INTO public.meal_photos (filename, mime_type, data_base64, created_at)
            VALUES ($1, $2, $3, $4)
@@ -1477,26 +1568,63 @@ export async function saveMealPhotoToStores(filename, mimeType, buffer) {
              data_base64 = EXCLUDED.data_base64`,
           [filename, mimeType, dataBase64, createdAt]
         ),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Timed out saving meal photo to Postgres')), 10000)
-        ),
-      ]);
-      return;
-    }
-    if (supabaseAdmin) {
-      await supabaseAdmin.from('meal_photos').upsert(
-        {
-          filename,
-          mime_type: mimeType,
-          data_base64: dataBase64,
-          created_at: createdAt,
-        },
-        { onConflict: 'filename' }
+        8000,
+        'saving meal photo to Postgres'
       );
+      return true;
+    } catch (err) {
+      console.warn('Save remote meal photo Postgres warning:', err?.message || err);
     }
-  } catch (err) {
-    console.warn('Save remote meal photo warning:', err?.message || err);
   }
+
+  return false;
+}
+
+/**
+ * Ensures a meal's /assets/uploads/... photo is persisted remotely in Supabase
+ */
+export async function ensurePhotoSyncedToRemote(imageUrl) {
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('/assets/uploads/')) return true;
+  const filename = path.basename(imageUrl.trim());
+  if (!VALID_PHOTO_FILENAME.test(filename)) return true;
+  if (!supabaseAdmin && !supabasePgPool) return true;
+
+  const localRow = db
+    .prepare(`SELECT mimeType, dataBase64, createdAt FROM meal_photos WHERE filename = ?`)
+    .get(filename);
+  if (localRow?.dataBase64) {
+    return upsertPhotoToRemote(
+      filename,
+      localRow.mimeType || EXT_TO_MIME[path.extname(filename).slice(1).toLowerCase()] || 'image/jpeg',
+      localRow.dataBase64,
+      localRow.createdAt || new Date().toISOString()
+    );
+  }
+
+  const diskPath = path.join(UPLOADS_DIR, filename);
+  if (fs.existsSync(diskPath)) {
+    const ext = path.extname(filename).slice(1).toLowerCase();
+    const buf = await fs.promises.readFile(diskPath);
+    return saveMealPhotoToStores(filename, EXT_TO_MIME[ext] || 'image/jpeg', buf);
+  }
+  return false;
+}
+
+/**
+ * Persists an uploaded meal photo into local SQLite and Supabase so uploaded
+ * meal images survive container restarts and work across both Render and AI Studio.
+ */
+export async function saveMealPhotoToStores(filename, mimeType, buffer) {
+  if (!VALID_PHOTO_FILENAME.test(filename) || !Buffer.isBuffer(buffer)) return false;
+  const dataBase64 = buffer.toString('base64');
+  const createdAt = new Date().toISOString();
+
+  db.prepare(
+    `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
+     VALUES (?, ?, ?, ?)`
+  ).run(filename, mimeType, dataBase64, createdAt);
+
+  return upsertPhotoToRemote(filename, mimeType, dataBase64, createdAt, buffer);
 }
 
 /**
@@ -1523,70 +1651,131 @@ export async function getMealPhotoBuffer(filename) {
     return { buffer: buf, mimeType: localRow.mimeType || fallbackMime };
   }
 
-  // 2. Fetch from Supabase public.meal_photos (with 3s timeout; never run DDL on GET)
-  if (!supabasePgPool && !supabaseAdmin) return null;
-  try {
-    let remotePhoto = null;
-    if (supabasePgPool) {
-      const result = await Promise.race([
+  // 2. Fetch from Supabase (Storage bucket first, then meal_photos table; PG pool only if !supabaseAdmin)
+  if (!supabaseAdmin && !supabasePgPool) return null;
+  let resolvedBuf = null;
+  let resolvedMime = fallbackMime;
+
+  if (supabaseAdmin) {
+    try {
+      const { data: blobData, error: dlError } = await withTimeout(
+        supabaseAdmin.storage.from(PHOTO_BUCKET).download(filename),
+        5000,
+        'downloading meal photo from Supabase Storage'
+      );
+      if (!dlError && blobData) {
+        const arrBuf = await blobData.arrayBuffer();
+        if (arrBuf && arrBuf.byteLength > 0) {
+          resolvedBuf = Buffer.from(arrBuf);
+          resolvedMime = blobData.type || fallbackMime;
+        }
+      }
+    } catch (_err) {
+      // Fall through to meal_photos table lookup
+    }
+
+    if (!resolvedBuf) {
+      try {
+        const { data, error } = await withTimeout(
+          supabaseAdmin
+            .from('meal_photos')
+            .select('mime_type, data_base64')
+            .eq('filename', filename)
+            .limit(1)
+            .maybeSingle(),
+          4000,
+          'fetching remote meal photo via API'
+        );
+        if (!error && data?.data_base64) {
+          resolvedBuf = Buffer.from(data.data_base64, 'base64');
+          resolvedMime = data.mime_type || fallbackMime;
+        }
+      } catch (_err) {
+        // Ignore if table not present
+      }
+    }
+  } else if (supabasePgPool) {
+    try {
+      const result = await withTimeout(
         supabasePgPool.query(
           `SELECT mime_type, data_base64 FROM public.meal_photos WHERE filename = $1 LIMIT 1`,
           [filename]
         ),
-        new Promise((_, reject) =>
-          setTimeout(() => reject(new Error('Timed out fetching remote meal photo')), 8000)
-        ),
-      ]);
-      remotePhoto = result.rows?.[0] || null;
-    } else if (supabaseAdmin) {
-      const { data, error } = await supabaseAdmin
-        .from('meal_photos')
-        .select('mime_type, data_base64')
-        .eq('filename', filename)
-        .limit(1)
-        .maybeSingle();
-      if (!error) remotePhoto = data;
-    }
-
-    if (remotePhoto?.data_base64) {
-      const mimeType = remotePhoto.mime_type || fallbackMime;
-      const buf = Buffer.from(remotePhoto.data_base64, 'base64');
-      db.prepare(
-        `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
-         VALUES (?, ?, ?, ?)`
-      ).run(filename, mimeType, remotePhoto.data_base64, new Date().toISOString());
-      try {
-        await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
-        await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), buf, { mode: 0o644 });
-      } catch (_e) {
-        // Non-fatal cache write
+        3500,
+        'fetching remote meal photo via Postgres'
+      );
+      const remotePhoto = result.rows?.[0] || null;
+      if (remotePhoto?.data_base64) {
+        resolvedBuf = Buffer.from(remotePhoto.data_base64, 'base64');
+        resolvedMime = remotePhoto.mime_type || fallbackMime;
       }
-      return { buffer: buf, mimeType };
+    } catch (err) {
+      console.warn('Fetch remote meal photo Postgres warning:', err?.message || err);
     }
-  } catch (err) {
-    console.warn('Fetch remote meal photo warning:', err?.message || err);
+  }
+
+  if (resolvedBuf) {
+    db.prepare(
+      `INSERT OR REPLACE INTO meal_photos (filename, mimeType, dataBase64, createdAt)
+       VALUES (?, ?, ?, ?)`
+    ).run(filename, resolvedMime, resolvedBuf.toString('base64'), new Date().toISOString());
+    try {
+      await fs.promises.mkdir(UPLOADS_DIR, { recursive: true });
+      await fs.promises.writeFile(path.join(UPLOADS_DIR, filename), resolvedBuf, { mode: 0o644 });
+    } catch (_e) {
+      // Non-fatal cache write
+    }
+    return { buffer: resolvedBuf, mimeType: resolvedMime };
   }
 
   return null;
 }
 
 /**
- * Ensures any pre-existing files in .data/uploads/ are backed up to local SQLite and Supabase meal_photos
+ * Ensures any pre-existing files in .data/uploads/ and local SQLite meal_photos are backed up to Supabase
  */
 export async function backfillLocalUploadFilesToPhotoStores() {
   try {
-    if (!fs.existsSync(UPLOADS_DIR)) return;
-    const files = await fs.promises.readdir(UPLOADS_DIR);
-    for (const file of files) {
-      if (!VALID_PHOTO_FILENAME.test(file)) continue;
-      const existing = db
-        .prepare(`SELECT filename FROM meal_photos WHERE filename = ?`)
-        .get(file);
-      if (existing) continue;
-      const ext = path.extname(file).slice(1).toLowerCase();
-      const mimeType = EXT_TO_MIME[ext] || 'image/jpeg';
-      const buf = await fs.promises.readFile(path.join(UPLOADS_DIR, file));
-      await saveMealPhotoToStores(file, mimeType, buf);
+    if (fs.existsSync(UPLOADS_DIR)) {
+      const files = await fs.promises.readdir(UPLOADS_DIR);
+      for (const file of files) {
+        if (!VALID_PHOTO_FILENAME.test(file)) continue;
+        const existing = db
+          .prepare(`SELECT filename FROM meal_photos WHERE filename = ?`)
+          .get(file);
+        if (existing) continue;
+        const ext = path.extname(file).slice(1).toLowerCase();
+        const mimeType = EXT_TO_MIME[ext] || 'image/jpeg';
+        const buf = await fs.promises.readFile(path.join(UPLOADS_DIR, file));
+        await saveMealPhotoToStores(file, mimeType, buf);
+      }
+    }
+
+    if (supabaseAdmin) {
+      const bucketReady = await ensureSupabasePhotoBucket();
+      if (bucketReady) {
+        const { data: storedFiles, error } = await withTimeout(
+          supabaseAdmin.storage.from(PHOTO_BUCKET).list('', { limit: 1000 }),
+          4000,
+          'listing Supabase Storage meal photos'
+        );
+        if (!error && Array.isArray(storedFiles)) {
+          const remoteSet = new Set(storedFiles.map((f) => f.name));
+          const localRows = db
+            .prepare(`SELECT filename, mimeType, dataBase64, createdAt FROM meal_photos`)
+            .all();
+          for (const row of localRows) {
+            if (!remoteSet.has(row.filename) && row.dataBase64) {
+              await upsertPhotoToRemote(
+                row.filename,
+                row.mimeType || 'image/jpeg',
+                row.dataBase64,
+                row.createdAt || new Date().toISOString()
+              );
+            }
+          }
+        }
+      }
     }
   } catch (err) {
     console.warn('Backfill upload photos warning:', err?.message || err);
@@ -1645,7 +1834,7 @@ export function triggerBackgroundSupabaseSync() {
  * mutations are persisted remotely before responding, without blocking forever
  * if the network is slow.
  */
-export async function syncLocalToSupabaseWithTimeout(timeoutMs = 2500) {
+export async function syncLocalToSupabaseWithTimeout(timeoutMs = 5500) {
   try {
     await Promise.race([
       syncLocalToSupabase(),

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Utensils, Check, X, CheckCircle2 } from 'lucide-react';
 
 const LOCAL_MEAL_PHOTO_MAP = [
@@ -60,6 +60,10 @@ export const MealCard = ({
 
   const photoSrc = resolveMealImage(meal);
   const visibleDietary = (meal.dietaryRestrictions || []).slice(0, 3);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [photoSrc]);
 
   return (
     <article
